@@ -252,6 +252,59 @@ app.post('/api/apartments', (req, res) => {
   res.status(201).json(newApt);
 });
 
+app.post('/api/apartments/bulk', (req, res) => {
+  const db = readData();
+  const incoming = Array.isArray(req.body && req.body.apartments) ? req.body.apartments : [];
+
+  if (!incoming.length) {
+    return res.status(400).json({ error: 'لا توجد بيانات شقق لاستيرادها' });
+  }
+
+  const created = [];
+  const skipped = [];
+
+  incoming.forEach(item => {
+    const unitNumber = String(item?.unitNumber ?? item?.unit ?? '').trim();
+    const ownerName = String(item?.ownerName ?? item?.owner ?? '').trim();
+
+    if (!unitNumber || !ownerName) {
+      skipped.push({ unitNumber: unitNumber || 'غير محدد', error: 'رقم الشقة واسم المالك مطلوبان' });
+      return;
+    }
+
+    const alreadyExists = db.apartments.some(a => String(a.unitNumber) === unitNumber);
+    if (alreadyExists) {
+      skipped.push({ unitNumber, error: 'رقم الشقة موجود بالفعل' });
+      return;
+    }
+
+    const newApt = {
+      id: `apt-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+      unitNumber,
+      floor: Number(item?.floor) || 1,
+      ownerName,
+      phone: String(item?.phone ?? ''),
+      tenantName: String(item?.tenantName ?? ''),
+      tenantPhone: String(item?.tenantPhone ?? ''),
+      monthlyFee: Number(item?.monthlyFee) || 500,
+      notes: String(item?.notes ?? '')
+    };
+
+    db.apartments.push(newApt);
+    created.push(newApt);
+  });
+
+  db.buildingInfo.totalUnits = db.apartments.length;
+  writeData(db);
+
+  res.json({
+    success: true,
+    created: created.length,
+    skipped: skipped.length,
+    skippedDetails: skipped.slice(0, 10)
+  });
+});
+
 app.put('/api/apartments/:id', (req, res) => {
   const db = readData();
   const targetId = req.params.id;
@@ -420,25 +473,61 @@ app.delete('/api/collections/:id', (req, res) => {
   res.json({ success: true, deleted: remaining < initialLen, remaining });
 });
 
-app.post('/api/clear-data', (req, res) => {
-  const { mode } = req.body;
+function clearDataByMode(mode) {
   const db = readData();
 
-  if (mode === 'full_reset') {
+  if (mode === 'full_reset' || mode === 'all') {
     db.collections = [];
     db.expenses = [];
+    db.apartments = [];
     db.paymentSubmissions = [];
+    db.cameras = [];
     db.deletedCollectionIds = [];
+    db.expenseCategories = [
+      'صيانة المصعد',
+      'نظافة ورعاية',
+      'حراسة وأمن',
+      'كهرباء ومرافق',
+      'سباكة ومياه',
+      'إصلاحات طارئة'
+    ];
+
+    if (db.buildingInfo) {
+      db.buildingInfo = {
+        ...db.buildingInfo,
+        totalUnits: 0,
+        treasuryInitial: 0
+      };
+    }
+
+    db.users = [
+      {
+        id: 'usr-admin',
+        username: 'admin',
+        password: '123',
+        fullName: 'مدير النظام (أمين الصندوق)',
+        role: 'admin',
+        permissions: ['dashboard', 'collections', 'expenses', 'apartments', 'reports', 'users', 'resident_portal', 'cameras'],
+        createdAt: new Date().toISOString().slice(0, 10)
+      }
+    ];
+
     writeData(db);
-    return res.json({ success: true, message: 'تم تصفير النظام وإعادة ضبط المصنع بنجاح' });
-  } else {
-    const currentMonth = new Date().toISOString().slice(0, 7);
-    db.collections = (db.collections || []).filter(c => c.monthYear !== currentMonth);
-    db.expenses = (db.expenses || []).filter(e => !e.date || !e.date.startsWith(currentMonth));
-    db.paymentSubmissions = (db.paymentSubmissions || []).filter(s => s.monthYear !== currentMonth);
-    writeData(db);
-    return res.json({ success: true, message: 'تم مسح حركات التحصيل والمصروفات للشهر الحالي بنجاح' });
+    return { success: true, message: 'تم مسح جميع بيانات التطبيق وإعادة ضبط المصنع بنجاح' };
   }
+
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  db.collections = (db.collections || []).filter(c => c.monthYear !== currentMonth);
+  db.expenses = (db.expenses || []).filter(e => !e.date || !e.date.startsWith(currentMonth));
+  db.paymentSubmissions = (db.paymentSubmissions || []).filter(s => s.monthYear !== currentMonth);
+  writeData(db);
+  return { success: true, message: 'تم مسح حركات التحصيل والمصروفات للشهر الحالي بنجاح' };
+}
+
+app.post('/api/clear-data', (req, res) => {
+  const { mode } = req.body;
+  const result = clearDataByMode(mode || 'transactions');
+  return res.json(result);
 });
 
 
@@ -737,42 +826,69 @@ app.delete('/api/payment-submissions/:id', (req, res) => {
   res.json({ success: true });
 });
 
-// 7. Clear All Data Endpoint
-app.post('/api/clear-data', (req, res) => {
+// 8. Auth & User Management Endpoints
+app.post('/api/auth/signup', (req, res) => {
   const db = readData();
-  const mode = req.body.mode || 'transactions';
+  const {
+    username,
+    password,
+    fullName,
+    phone,
+    unitNumber,
+    ownerName,
+    tenantName,
+    tenantPhone,
+    floor,
+    notes,
+    role
+  } = req.body;
 
-  if (mode === 'all' || mode === 'full_reset') {
-    db.collections = [];
-    db.expenses = [];
-    db.apartments = [];
-    db.paymentSubmissions = [];
-    if (db.buildingInfo) {
-      db.buildingInfo.totalUnits = 0;
-      db.buildingInfo.treasuryInitial = 0;
-    }
-    db.users = [
-      {
-        id: 'usr-admin',
-        username: 'admin',
-        password: '123',
-        fullName: 'مدير النظام (أمين الصندوق)',
-        role: 'admin',
-        permissions: ['dashboard', 'collections', 'expenses', 'apartments', 'reports', 'users', 'resident_portal', 'cameras'],
-        createdAt: new Date().toISOString().slice(0, 10)
-      }
-    ];
-  } else {
-    db.collections = [];
-    db.expenses = [];
-    db.paymentSubmissions = [];
+  if (!username || !password || !fullName) {
+    return res.status(400).json({ error: 'يرجى إدخال اسم المستخدم وكلمة المرور والاسم الكامل' });
   }
 
+  if (!db.users) db.users = [];
+  const existing = db.users.find(u => u.username && u.username.toLowerCase() === String(username).trim().toLowerCase());
+  if (existing) {
+    return res.status(409).json({ error: 'اسم المستخدم موجود بالفعل، اختر اسم مستخدم آخر' });
+  }
+
+  const newUser = {
+    id: `usr-${Date.now()}`,
+    username: String(username).trim(),
+    password: String(password),
+    fullName: String(fullName).trim(),
+    phone: phone || '',
+    unitNumber: unitNumber ? String(unitNumber) : '',
+    role: role === 'admin' ? 'admin' : 'resident',
+    permissions: ['dashboard', 'resident_portal'],
+    approved: false,
+    status: 'pending',
+    ownerName: ownerName || '',
+    tenantName: tenantName || '',
+    tenantPhone: tenantPhone || '',
+    floor: floor ? Number(floor) : 1,
+    notes: notes || '',
+    createdAt: new Date().toISOString().slice(0, 10)
+  };
+
+  db.users.push(newUser);
   writeData(db);
-  res.json({ success: true, message: 'تم مسح البيانات وتصفيرها بنجاح' });
+
+  res.status(201).json({
+    success: true,
+    message: 'تم إرسال طلب التسجيل بنجاح، وسيتم تفعيله من قبل الإدارة بعد الموافقة.',
+    user: {
+      id: newUser.id,
+      username: newUser.username,
+      fullName: newUser.fullName,
+      role: newUser.role,
+      approved: false,
+      status: 'pending'
+    }
+  });
 });
 
-// 8. Auth & User Management Endpoints
 app.post('/api/auth/login', (req, res) => {
   const { username, password } = req.body;
   const db = readData();
@@ -786,6 +902,8 @@ app.post('/api/auth/login', (req, res) => {
         fullName: 'مدير النظام (أمين الصندوق)',
         role: 'admin',
         permissions: ['dashboard', 'collections', 'expenses', 'apartments', 'reports', 'users', 'resident_portal', 'cameras'],
+        approved: true,
+        status: 'approved',
         createdAt: new Date().toISOString().slice(0, 10)
       }
     ];
@@ -795,6 +913,10 @@ app.post('/api/auth/login', (req, res) => {
   const user = db.users.find(u => u.username.toLowerCase() === String(username).toLowerCase() && u.password === password);
   if (!user) {
     return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
+  }
+
+  if (user.approved === false || user.status === 'pending') {
+    return res.status(403).json({ error: 'حسابك قيد الموافقة من الإدارة، سيتم تفعيله بعد مراجعة طلب التسجيل.' });
   }
 
   const cleanUser = {
@@ -814,14 +936,41 @@ app.post('/api/auth/login', (req, res) => {
 // Submit Payment Proof (Resident)
 app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res) => {
   const db = readData();
-  const { unitNumber, monthYear, amount, paymentMethod } = req.body;
+  let { unitNumber, monthYear, amount, paymentMethod, userId } = req.body;
+
+  if (!unitNumber && userId) {
+    const user = (db.users || []).find(u => u.id === userId);
+    if (user) unitNumber = user.unitNumber;
+  }
+
+  if (!monthYear) {
+    monthYear = new Date().toISOString().slice(0, 7);
+  }
 
   if (!unitNumber || !monthYear) {
     return res.status(400).json({ error: 'يرجى إدخال رقم الشقة والشهر' });
   }
 
-  const apt = db.apartments.find(a => a.unitNumber === String(unitNumber));
-  if (!apt) return res.status(404).json({ error: 'الشقة غير مسجلة في النظام' });
+  let apt = db.apartments.find(a => String(a.unitNumber) === String(unitNumber));
+  if (!apt) {
+    const user = (db.users || []).find(u => String(u.unitNumber) === String(unitNumber) || u.id === userId);
+    apt = {
+      id: user?.apartmentId || `apt-${unitNumber}-${Date.now()}`,
+      unitNumber: String(unitNumber),
+      floor: Number(user?.floor) || 1,
+      ownerName: user?.ownerName || user?.fullName || `ساكن شقة (${unitNumber})`,
+      phone: user?.phone || '',
+      tenantName: user?.tenantName || '',
+      tenantPhone: user?.tenantPhone || '',
+      monthlyFee: Number(user?.monthlyFee) || 500,
+      notes: user?.notes || ''
+    };
+
+    db.apartments.push(apt);
+    if (db.buildingInfo && typeof db.buildingInfo.totalUnits === 'number') {
+      db.buildingInfo.totalUnits = db.apartments.length;
+    }
+  }
 
   let proofImageUrl = '';
   if (req.file) {
@@ -850,13 +999,28 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
 
   db.paymentSubmissions.push(newSub);
 
-  const colItem = db.collections.find(c => c.unitNumber === String(unitNumber) && c.monthYear === monthYear);
-  if (colItem && colItem.status !== 'تم الدفع') {
+  let colItem = db.collections.find(c => c.unitNumber === String(unitNumber) && c.monthYear === monthYear);
+  if (!colItem) {
+    colItem = {
+      id: `col-${monthYear}-${unitNumber}`,
+      apartmentId: apt.id,
+      unitNumber: String(unitNumber),
+      ownerName: apt.ownerName,
+      monthYear,
+      amount: Number(amount) || apt.monthlyFee || 500,
+      status: 'معلق',
+      paymentDate: '',
+      paymentMethod: paymentMethod || 'تحويل بنكي',
+      receiptNumber: '',
+      notes: 'تم رفع إيصال الدفع - قيد مراجعة المحصل'
+    };
+    db.collections.push(colItem);
+  } else if (colItem.status !== 'تم الدفع') {
     colItem.notes = 'تم رفع إيصال الدفع - قيد مراجعة المحصل';
   }
 
   writeData(db);
-  res.status(201).json({ success: true, submission: newSub });
+  res.status(201).json({ success: true, submission: newSub, apartment: apt });
 });
 
 // Resident Self-Registration & Profile Update Endpoint
@@ -1065,6 +1229,8 @@ app.post('/api/users', (req, res) => {
     fullName: fullName || username,
     role: role || 'user',
     permissions: permissions || [],
+    approved: true,
+    status: 'approved',
     createdAt: new Date().toISOString().slice(0, 10)
   };
 
@@ -1072,6 +1238,47 @@ app.post('/api/users', (req, res) => {
   db.users.push(newUser);
   writeData(db);
   res.status(201).json(newUser);
+});
+
+app.post('/api/users/:id/approve', (req, res) => {
+  const db = readData();
+  const user = (db.users || []).find(u => u.id === req.params.id);
+
+  if (!user) {
+    return res.status(404).json({ error: 'المستخدم غير موجود' });
+  }
+
+  user.approved = true;
+  user.status = 'approved';
+  user.role = user.role || 'resident';
+  user.permissions = user.permissions && user.permissions.length ? user.permissions : ['dashboard', 'resident_portal'];
+
+  if (user.unitNumber) {
+    const existingApartment = db.apartments.find(a => String(a.unitNumber) === String(user.unitNumber));
+    if (existingApartment) {
+      existingApartment.ownerName = existingApartment.ownerName || user.ownerName || user.fullName;
+      existingApartment.phone = existingApartment.phone || user.phone || '';
+      existingApartment.tenantName = existingApartment.tenantName || user.tenantName || '';
+      existingApartment.tenantPhone = existingApartment.tenantPhone || user.tenantPhone || '';
+      existingApartment.notes = existingApartment.notes || user.notes || '';
+      existingApartment.floor = Number(existingApartment.floor) || Number(user.floor) || 1;
+    } else {
+      db.apartments.push({
+        id: `apt-${user.unitNumber}-${Date.now()}`,
+        unitNumber: String(user.unitNumber),
+        floor: Number(user.floor) || 1,
+        ownerName: user.ownerName || user.fullName,
+        phone: user.phone || '',
+        tenantName: user.tenantName || '',
+        tenantPhone: user.tenantPhone || '',
+        monthlyFee: 500,
+        notes: user.notes || '',
+      });
+    }
+  }
+
+  writeData(db);
+  res.json({ success: true, user });
 });
 
 app.put('/api/users/:id', (req, res) => {

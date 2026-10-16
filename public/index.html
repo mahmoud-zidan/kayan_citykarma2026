@@ -33,13 +33,13 @@
           <i data-lucide="menu" class="w-6 h-6"></i>
         </button>
 
-        <div class="flex items-center gap-3">
+        <div class="brand-title flex items-center gap-3 min-w-0">
           <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-900/30">
             <i data-lucide="building-2" class="w-6 h-6 text-white"></i>
           </div>
-          <div>
+          <div class="min-w-0">
             <h1 class="text-lg font-bold leading-tight">نظام إدارة العمارة</h1>
-            <p class="text-xs text-emerald-400 font-medium">عمارة الياسمين (242) - الكيان سيتي</p>
+            <p class="text-xs text-emerald-400 font-medium truncate">عمارة الياسمين (242) - الكيان سيتي</p>
           </div>
         </div>
       </div>
@@ -54,18 +54,18 @@
           </select>
         </div>
 
-        <button id="addExpenseHeaderBtn" onclick="openExpenseModal()" class="hidden sm:flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-md transition">
-          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+        <button id="addExpenseHeaderBtn" onclick="openExpenseModal()" class="action-button action-primary hidden sm:flex items-center gap-1.5 text-xs font-bold" title="إضافة مصروف">
+          <span class="action-icon-wrap"><i data-lucide="plus" class="w-4 h-4"></i></span>
           <span>إضافة مصروف</span>
         </button>
 
-        <button id="exportCsvHeaderBtn" onclick="exportCollectionsCSV()" class="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition" title="تصدير كشف Excel">
-          <i data-lucide="download" class="w-5 h-5"></i>
+        <button id="exportCsvHeaderBtn" onclick="exportCollectionsCSV()" class="action-button action-secondary p-2.5" title="تصدير كشف Excel">
+          <span class="action-icon-wrap"><i data-lucide="download" class="w-4 h-4"></i></span>
         </button>
 
         <!-- Clear Data Button -->
-        <button id="clearDataHeaderBtn" onclick="confirmClearData()" class="p-2 bg-rose-600/20 text-rose-300 border border-rose-500/30 hover:bg-rose-600 hover:text-white rounded-xl transition flex items-center gap-1.5 text-xs font-bold" title="مسح البيانات">
-          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        <button id="clearDataHeaderBtn" onclick="openClearDataModal()" class="action-button action-danger flex items-center gap-1.5 text-xs font-bold" title="مسح البيانات">
+          <span class="action-icon-wrap"><i data-lucide="trash" class="w-4 h-4"></i></span>
           <span class="hidden md:inline">مسح البيانات</span>
         </button>
 
@@ -90,12 +90,14 @@
   <!-- MAIN BODY LAYOUT -->
   <div class="flex-1 flex max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 gap-6">
 
+    <div id="mobileSidebarOverlay" class="fixed inset-0 bg-slate-900/50 z-20 hidden lg:hidden"></div>
+
     <!-- SIDEBAR NAVIGATION -->
     <aside id="sidebar" class="fixed lg:static inset-y-0 right-0 z-30 w-64 bg-white border-l border-slate-200 lg:border-none lg:bg-transparent transform translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex flex-col p-4 lg:p-0">
       
       <div class="lg:hidden flex justify-between items-center mb-6 pb-3 border-b border-slate-100">
         <span class="font-bold text-slate-800">قائمة التنقل</span>
-        <button onclick="document.getElementById('sidebar').classList.add('-translate-x-full')" class="p-1 text-slate-400 hover:text-slate-600">
+        <button onclick="const sidebar=document.getElementById('sidebar'); sidebar.classList.remove('translate-x-0'); sidebar.classList.add('translate-x-full');" class="p-1 text-slate-400 hover:text-slate-600">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
@@ -403,15 +405,26 @@
       <!-- ================= TAB 4: APARTMENTS DIRECTORY ================= -->
       <section id="tab-apartments" class="tab-content space-y-6 hidden">
         
-        <div class="glass-card p-4 rounded-2xl flex justify-between items-center">
+        <div class="glass-card p-4 rounded-2xl flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3">
           <div>
-            <h2 class="text-base font-bold text-slate-800">دليل الشقق والمالكين</h2>
-            <p class="text-xs text-slate-500">إدارة بيانات 12 وحدة سكنية ورسوف الصيانة الشهرية</p>
+            <h2 class="text-base font-bold text-slate-800">إدارة بيانات الوحدات السكنية ورسوم الصيانة الشهرية</h2>
+            <p class="text-xs text-slate-500">إدارة بيانات الوحدات السكنية ورسوم الصيانة الشهرية</p>
           </div>
-          <button onclick="openApartmentModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
-            <i data-lucide="user-plus" class="w-4 h-4"></i>
-            إضافة شقة جديدة
-          </button>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="apartmentBulkExportBtn" onclick="exportApartmentTemplateCSV()" class="hidden bg-slate-700 hover:bg-slate-800 text-white font-bold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              قالب Excel
+            </button>
+            <button id="apartmentBulkImportBtn" onclick="triggerApartmentImport()" class="hidden bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              استيراد ملف
+            </button>
+            <input id="apartmentImportInput" type="file" accept=".csv" class="hidden">
+            <button onclick="openApartmentModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+              <i data-lucide="user-plus" class="w-4 h-4"></i>
+              إضافة شقة جديدة
+            </button>
+          </div>
         </div>
 
         <div class="glass-card rounded-2xl overflow-hidden border border-slate-200">
@@ -515,7 +528,7 @@
                   <th class="px-4 py-3.5">اسم المستخدم</th>
                   <th class="px-4 py-3.5">الاسم الكامل</th>
                   <th class="px-4 py-3.5">الدور</th>
-                  <th class="px-4 py-3.5">الصفحات / الصلاحيات المتاحة</th>
+                  <th class="px-4 py-3.5">الحالة</th>
                   <th class="px-4 py-3.5">تاريخ الإضافة</th>
                   <th class="px-4 py-3.5 text-left">تعديل / حذف</th>
                 </tr>
@@ -607,9 +620,9 @@
               <div>
                 <label class="block text-xs font-bold text-slate-700 mb-1">طريقة الدفع المحول بها</label>
                 <select name="paymentMethod" id="resPaymentMethodSelect" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-white focus:outline-none shadow-sm">
-                  <option value="تحويل بنكي (InstaPay)">تحويل بنكي (InstaPay / الأهلي / CIB)</option>
-                  <option value="محفظة إلكترونية (فودافون كاش)">محفظة إلكترونية (فودافون كاش / أورانج)</option>
-                  <option value="كاش للحارس">كاش نقداً لحارس العمارة</option>
+                  <option value="instapay">instapay</option>
+                  <option value="محفظة إلكترونية (فودافون كاش / أورانج)">محفظة إلكترونية (فودافون كاش / أورانج)</option>
+                  <option value="كاش">كاش</option>
                 </select>
               </div>
 
@@ -970,7 +983,7 @@
             <label class="block text-xs font-bold text-slate-300 mb-1.5">اسم المستخدم</label>
             <div class="relative">
               <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute top-3.5 right-3.5"></i>
-              <input id="loginUsername" type="text" required placeholder="ادخل اسم المستخدم..." class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
+              <input id="loginUsername" type="text" required placeholder="ادخل اسم المستخدم..." class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
             </div>
           </div>
 
@@ -978,7 +991,7 @@
             <label class="block text-xs font-bold text-slate-300 mb-1.5">كلمة المرور</label>
             <div class="relative">
               <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute top-3.5 right-3.5"></i>
-              <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
+              <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
             </div>
           </div>
 
@@ -988,34 +1001,94 @@
           </button>
         </form>
 
-        <!-- Quick Demo Login Shortcuts -->
-        <div class="mt-8 pt-5 border-t border-slate-800/80">
-          <span class="text-xs font-bold text-slate-400 block mb-2.5">دخول سريع بحساب تجريبي:</span>
-          <div class="flex flex-wrap gap-2">
-            <button onclick="quickLogin('admin', '123')" class="px-3 py-1.5 bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 rounded-xl text-xs font-bold hover:bg-emerald-900 transition flex items-center gap-1">
-              👑 المدير (admin)
-            </button>
-
-            <button onclick="quickLogin('tech', '123')" class="px-3 py-1.5 bg-blue-950/80 text-blue-300 border border-blue-800/60 rounded-xl text-xs font-bold hover:bg-blue-900 transition flex items-center gap-1">
-              🔧 الفني (tech)
-            </button>
-
-            <button onclick="quickLogin('collector', '123')" class="px-3 py-1.5 bg-amber-950/80 text-amber-300 border border-amber-800/60 rounded-xl text-xs font-bold hover:bg-amber-900 transition flex items-center gap-1">
-              💵 المحصل (collector)
-            </button>
-
-            <button onclick="quickLogin('resident101', '123')" class="px-3 py-1.5 bg-purple-950/80 text-purple-300 border border-purple-800/60 rounded-xl text-xs font-bold hover:bg-purple-900 transition flex items-center gap-1">
-              🏠 الساكن 101
-            </button>
-
-            <button onclick="quickLogin('resident102', '123')" class="px-3 py-1.5 bg-teal-950/80 text-teal-300 border border-teal-800/60 rounded-xl text-xs font-bold hover:bg-teal-900 transition flex items-center gap-1">
-              🏠 الساكن 102
-            </button>
-          </div>
+        <div class="mt-4 text-center">
+          <button type="button" onclick="openSignupModal()" class="text-sm font-bold text-emerald-300 hover:text-emerald-200 transition underline-offset-4 hover:underline">
+            إنشاء حساب جديد
+          </button>
         </div>
 
       </div>
 
+    </div>
+  </div>
+
+  <div id="signupModal" class="fixed inset-0 z-[60] flex items-center justify-center p-4 hidden">
+    <div class="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"></div>
+    <div class="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="flex items-center justify-between p-5 border-b border-slate-200 bg-slate-50">
+        <div>
+          <h3 class="text-lg font-black text-slate-800">تسجيل حساب جديد</h3>
+          <p class="text-xs text-slate-500">سيتم مراجعة الطلب من الإدارة قبل تفعيل الحساب</p>
+        </div>
+        <button type="button" onclick="closeSignupModal()" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="signupForm" class="p-5 space-y-4">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم *</label>
+            <input id="signupUsername" type="text" required class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور *</label>
+            <input id="signupPassword" type="password" required class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">الاسم الكامل *</label>
+            <input id="signupFullName" type="text" required class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الهاتف</label>
+            <input id="signupPhone" type="tel" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الشقة</label>
+            <input id="signupUnitNumber" type="text" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">الدور</label>
+            <input id="signupFloor" type="number" min="1" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم المالك / الساكن</label>
+          <input id="signupOwnerName" type="text" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستأجر</label>
+            <input id="signupTenantName" type="text" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">هاتف المستأجر</label>
+            <input id="signupTenantPhone" type="tel" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات إضافية</label>
+          <textarea id="signupNotes" rows="3" class="w-full px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-3 pt-2">
+          <button type="button" onclick="closeSignupModal()" class="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-100 transition">
+            إغلاق
+          </button>
+          <button type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition">
+            إرسال طلب التسجيل
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1038,11 +1111,11 @@
         <div class="grid grid-cols-2 gap-4">
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم (Login Username) *</label>
-            <input id="userNameInput" type="text" required placeholder="مثال: tech_user" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500 dir-ltr text-right">
+            <input id="userNameInput" type="text" required placeholder="مثال: tech_user" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500 dir-ltr text-right text-slate-900 placeholder:text-slate-400">
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور (Password) *</label>
-            <input id="userPassInput" type="text" required placeholder="123" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:border-emerald-500 dir-ltr text-right">
+            <input id="userPassInput" type="text" required placeholder="123" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:border-emerald-500 dir-ltr text-right text-slate-900 placeholder:text-slate-400">
           </div>
         </div>
 
@@ -1131,9 +1204,30 @@
       <form id="payForm" class="space-y-4">
         <input type="hidden" id="payCollectionId">
 
-        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
-          <span class="text-xs text-slate-500 block">وحدة الساكن</span>
-          <span id="payUnitOwnerText" class="font-bold text-slate-800 text-sm">شقة (101) - أحمد محمود</span>
+        <!-- Apartment Search Autocomplete -->
+        <div class="relative" id="payAptSearchWrapper">
+          <label class="block text-xs font-bold text-slate-700 mb-1">ابحث عن الشقة (رقم أو اسم المالك)</label>
+          <div class="relative">
+            <i data-lucide="search" class="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none"></i>
+            <input
+              type="text"
+              id="payAptSearchInput"
+              placeholder="اكتب رقم الشقة أو اسم المالك..."
+              autocomplete="off"
+              class="w-full pr-9 pl-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 transition"
+              oninput="handlePayAptSearch(this.value)"
+              onfocus="handlePayAptSearch(this.value)"
+            />
+          </div>
+          <ul id="payAptDropdown" class="absolute z-50 w-full bg-white border border-slate-200 rounded-xl shadow-xl mt-1 max-h-44 overflow-y-auto hidden text-sm"></ul>
+          <!-- Selected apartment info badge -->
+          <div id="payAptSelectedBadge" class="hidden mt-2 flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl">
+            <i data-lucide="home" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+            <div class="min-w-0">
+              <span id="payUnitOwnerText" class="font-bold text-slate-800 text-sm block truncate"></span>
+              <span id="payAptFeeText" class="text-[11px] text-emerald-700 font-semibold"></span>
+            </div>
+          </div>
         </div>
 
         <div>
@@ -1235,6 +1329,23 @@
           <p class="text-[11px] text-amber-700 leading-relaxed">عند تفعيل هذا الخيار، سيتم تسجيل مديونية والتزام مالي مستحق على الشقق المحددة فقط وتضمينها في كشف حساب المالك وإشعارات التنبيه.</p>
 
           <div id="levyOptionsContainer" class="hidden space-y-3 pt-2 border-t border-amber-200/80">
+            <!-- Quick Apartment Search -->
+            <div class="relative" id="levyAptSearchWrapper">
+              <div class="relative">
+                <i data-lucide="search" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"></i>
+                <input
+                  type="text"
+                  id="levyAptSearchInput"
+                  placeholder="ابحث عن شقة بالرقم أو الاسم لتحديدها مباشرة..."
+                  autocomplete="off"
+                  class="w-full pr-8 pl-3 py-2 border border-amber-300 bg-white rounded-xl text-xs focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 transition"
+                  oninput="handleLevyAptSearch(this.value)"
+                  onfocus="handleLevyAptSearch(this.value)"
+                />
+              </div>
+              <ul id="levyAptDropdown" class="absolute z-50 w-full bg-white border border-slate-200 rounded-xl shadow-xl mt-1 max-h-40 overflow-y-auto hidden text-xs"></ul>
+            </div>
+
             <!-- Preset Selection Controls -->
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-bold text-slate-800">تحديد الشقق المستهدفة بالتحصيل:</span>
@@ -1298,15 +1409,29 @@
         <input type="hidden" id="aptIdInput">
 
         <div class="grid grid-cols-2 gap-4">
-          <div>
+          <div class="relative" id="aptUnitSearchWrapper">
             <label class="block text-xs font-bold text-slate-700 mb-1">رقم الشقة *</label>
-            <input id="aptUnitInput" type="text" required placeholder="مثال: 101" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500">
+            <div class="relative">
+              <i data-lucide="search" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"></i>
+              <input
+                id="aptUnitInput"
+                type="text"
+                required
+                placeholder="ابحث برقم الشقة أو الاسم..."
+                autocomplete="off"
+                class="w-full pr-8 pl-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 transition"
+                oninput="handleAptUnitSearch(this.value)"
+                onfocus="handleAptUnitSearch(this.value)"
+              >
+            </div>
+            <ul id="aptUnitDropdown" class="absolute z-[200] w-full bg-white border border-slate-200 rounded-xl shadow-xl mt-1 max-h-48 overflow-y-auto hidden text-sm"></ul>
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">الدور *</label>
             <input id="aptFloorInput" type="number" required min="1" max="30" placeholder="1" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none">
           </div>
         </div>
+
 
         <!-- Owner Details Section -->
         <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
@@ -1449,6 +1574,9 @@
           <!-- Dynamic tags with delete icons populated by JS -->
         </div>
       </div>
+    </div>
+  </div>
+
   <!-- 7. Clear Data & System Reset Modal -->
   <div id="clearDataModal" class="modal-backdrop fixed inset-0 z-[99999] flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative border-2 border-rose-100">
@@ -1487,14 +1615,21 @@
           </label>
         </div>
 
-        <div class="pt-2">
-          <label class="block text-xs font-bold text-slate-700 mb-1">اكتب "تأكيد" أو "مسح" لتأكيد وتفعيل زر التنفيذ:</label>
-          <input type="text" id="clearConfirmInput" oninput="validateClearInput(this.value)" placeholder="اكتب مسح هنا..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:border-rose-500">
+        <div class="pt-2 space-y-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">كلمة مرور المدير (Factory Reset Password)</label>
+            <input type="password" id="factoryResetPasswordInput" oninput="validateClearInput(document.getElementById('clearConfirmInput')?.value || '')" placeholder="أدخل كلمة المرور" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:border-rose-500">
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اكتب "تأكيد" أو "مسح" لتفعيل زر التنفيذ:</label>
+            <input type="text" id="clearConfirmInput" oninput="validateClearInput(this.value)" placeholder="اكتب مسح هنا..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:border-rose-500">
+          </div>
         </div>
 
         <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
           <button type="button" onclick="closeClearDataModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
-          <button id="executeClearDataBtn" onclick="executeClearDataSubmit()" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+          <button id="executeClearDataBtn" onclick="executeClearDataSubmit()" disabled class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-rose-600">
             <i data-lucide="trash-2" class="w-4 h-4"></i>
             تنفيذ المسح النهائي
           </button>
@@ -1591,6 +1726,56 @@
       </div>
     </div>
   </div>
+
+  <!-- 9. Manage Expense Categories Modal -->
+  <div id="addCategoryModal" onclick="if(event.target===this) closeAddCategoryModal()" class="modal-backdrop fixed inset-0 z-[99999] flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-sm w-full shadow-2xl relative border border-slate-200 flex flex-col max-h-[90vh]">
+
+      <!-- Header -->
+      <div class="flex items-center gap-3 p-5 pb-4 border-b border-slate-100">
+        <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-inner shrink-0">
+          <i data-lucide="tags" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 class="font-black text-slate-800 text-base">إدارة الفئات</h3>
+          <p class="text-xs text-slate-500">إضافة أو حذف فئات المصروفات</p>
+        </div>
+        <button type="button" onclick="closeAddCategoryModal()" class="mr-auto w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4 text-slate-500"></i>
+        </button>
+      </div>
+
+      <!-- Existing Categories List -->
+      <div class="flex-1 overflow-y-auto px-5 py-3">
+        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide mb-2">الفئات الحالية</p>
+        <ul id="categoryListContainer" class="space-y-1.5">
+          <!-- Rendered dynamically by renderCategoryList() -->
+          <li class="text-xs text-slate-400 text-center py-3">جار التحميل...</li>
+        </ul>
+      </div>
+
+      <!-- Add New Category -->
+      <div class="p-5 pt-3 border-t border-slate-100 space-y-3">
+        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide">إضافة فئة جديدة</p>
+        <div class="flex gap-2">
+          <input
+            type="text"
+            id="newCategoryNameInput"
+            placeholder="اسم الفئة الجديدة..."
+            class="flex-1 px-3 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 transition"
+            onkeydown="if(event.key==='Enter') handleAddCategorySubmit()"
+          />
+          <button type="button" onclick="handleAddCategorySubmit()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-bold shadow-md transition flex items-center gap-1.5 shrink-0">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            إضافة
+          </button>
+        </div>
+        <button type="button" onclick="closeAddCategoryModal()" class="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-sm font-semibold transition">إغلاق</button>
+      </div>
+
+    </div>
+  </div>
+
 
   <!-- FOOTER -->
   <footer class="bg-white border-t border-slate-200 mt-auto py-4 text-center text-xs text-slate-500 font-semibold no-print">

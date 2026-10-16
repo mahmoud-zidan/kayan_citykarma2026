@@ -1,0 +1,202 @@
+{
+  "buildingInfo": {
+    "name": "عمارة الياسمين (242)",
+    "address": "الكيان سيتي، القاهرة",
+    "totalUnits": 5,
+    "treasuryInitial": 10000,
+    "boardTitle": "اتحاد الملاك",
+    "treasurerName": "عقيد محمد توفيق"
+  },
+  "expenseCategories": [
+    "صيانة المصعد",
+    "نظافة ورعاية",
+    "حراسة وأمن",
+    "كهرباء ومرافق",
+    "سباكة ومياه",
+    "إصلاحات طارئة"
+  ],
+  "users": [
+    {
+      "id": "usr-admin",
+      "username": "admin",
+      "password": "123",
+      "fullName": "مدير النظام (أمين الصندوق)",
+      "role": "admin",
+      "permissions": [
+        "dashboard",
+        "collections",
+        "expenses",
+        "apartments",
+        "reports",
+        "users",
+        "resident_portal"
+      ],
+      "createdAt": "2026-09-21"
+    }
+  ],
+  "paymentSubmissions": [],
+  "apartments": [
+    {
+      "id": "apt-504",
+      "unitNumber": "504",
+      "floor": 5,
+      "ownerName": "أشرف القاضي",
+      "phone": "01087007943",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 500,
+      "notes": ""
+    },
+    {
+      "id": "apt-601",
+      "unitNumber": "601",
+      "floor": 6,
+      "ownerName": "وليد منصور",
+      "phone": "01035640303",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 500,
+      "notes": ""
+    },
+    {
+      "id": "apt-602",
+      "unitNumber": "602",
+      "floor": 6,
+      "ownerName": "ماجد الشريف",
+      "phone": "01018711992",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 500,
+      "notes": ""
+    },
+    {
+      "id": "apt-603",
+      "unitNumber": "603",
+      "floor": 6,
+      "ownerName": "تامر النجار",
+      "phone": "01061065501",
+      "tenantName": "ساكن مؤجر",
+      "tenantPhone": "01135942805",
+      "monthlyFee": 500,
+      "notes": ""
+    },
+    {
+      "id": "apt-604",
+      "unitNumber": "604",
+      "floor": 6,
+      "ownerName": "ضياء عبد الخالق",
+      "phone": "01096065834",
+      "tenantName": "",
+      "tenantPhone": "",
+      "monthlyFee": 500,
+      "notes": ""
+    }
+  ],
+  "collections": [
+    {
+      "id": "col-2026-10-504",
+      "apartmentId": "apt-504",
+      "unitNumber": "504",
+      "ownerName": "أشرف القاضي",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    },
+    {
+      "id": "col-2026-10-601",
+      "apartmentId": "apt-601",
+      "unitNumber": "601",
+      "ownerName": "وليد منصور",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    },
+    {
+      "id": "col-2026-10-602",
+      "apartmentId": "apt-602",
+      "unitNumber": "602",
+      "ownerName": "ماجد الشريف",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    },
+    {
+      "id": "col-2026-10-603",
+      "apartmentId": "apt-603",
+      "unitNumber": "603",
+      "ownerName": "تامر النجار",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    },
+    {
+      "id": "col-2026-10-604",
+      "apartmentId": "apt-604",
+      "unitNumber": "604",
+      "ownerName": "ضياء عبد الخالق",
+      "monthYear": "2026-10",
+      "amount": 500,
+      "status": "معلق",
+      "paymentDate": "",
+      "paymentMethod": "",
+      "receiptNumber": "",
+      "notes": ""
+    }
+  ],
+  "expenses": [],
+  "deletedCollectionIds": [],
+  "cameras": [
+    {
+      "id": "cam-101",
+      "title": "كاميرا المدخل الرئيسي (Hikvision Main Entrance)",
+      "location": "المدخل الرئيسي - البوابة",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 1,
+      "status": "online",
+      "fps": 30
+    },
+    {
+      "id": "cam-102",
+      "title": "كاميرا الجراج والمصعد (Garage & Elevator)",
+      "location": "الجراج والدور الأرضي",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1541888946425-d0fbb186a5b7?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 2,
+      "status": "online",
+      "fps": 25
+    },
+    {
+      "id": "cam-103",
+      "title": "كاميرا السطح والخزانات (Roof & Water Tanks)",
+      "location": "السطح وخزانات المياه",
+      "type": "hikvision_isapi",
+      "streamUrl": "https://images.unsplash.com/photo-1508873696983-2df5057d0256?w=800&auto=format&fit=crop&q=80",
+      "username": "admin",
+      "enabled": true,
+      "channel": 3,
+      "status": "online",
+      "fps": 30
+    }
+  ]
+}
