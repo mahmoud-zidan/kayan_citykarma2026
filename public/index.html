@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https: https://cdn.jsdelivr.net/gh/phoboslab/jsmpeg@master; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' ws: wss: https: http:;">
+  <title>نظام إدارة مصاريف وصيانة العمارة - Building Management System</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏢</text></svg>">
+
+  <!-- Official Tailwind CSS Play CDN Engine -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Lucide Icons, Chart.js & JSMpeg for RTSP Streaming -->
+  <script src="/js/vendor/lucide.js"></script>
+  <script src="/js/vendor/chart.js"></script>
+  <script src="/js/rtsp-relay/index.js"></script>
+
+  <!-- Cairo Font from Google Fonts -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&display=swap">
+
+  <!-- Custom Stylesheet -->
+  <link rel="stylesheet" href="/css/custom.css">
+</head>
+<body class="bg-slate-50 text-slate-800 font-cairo antialiased min-h-screen flex flex-col">
+
+  <!-- TOPBAR HEADER -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      
+      <!-- Right: Brand Title & Mobile Menu Toggle -->
+      <div class="flex items-center space-x-3 space-x-reverse">
+        <button id="mobileMenuBtn" class="lg:hidden p-2 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition">
+          <i data-lucide="menu" class="w-6 h-6"></i>
+        </button>
+
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-900/30">
+            <i data-lucide="building-2" class="w-6 h-6 text-white"></i>
+          </div>
+          <div>
+            <h1 class="text-lg font-bold leading-tight">نظام إدارة العمارة</h1>
+            <p class="text-xs text-emerald-400 font-medium">عمارة الياسمين (242) - الكيان سيتي</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Left: Month Selector, Profile & Quick Actions -->
+      <div class="flex items-center space-x-3 space-x-reverse">
+        <!-- Month Selector Dropdown -->
+        <div class="flex items-center bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 shadow-inner">
+          <i data-lucide="calendar" class="w-4 h-4 text-emerald-400 ml-2"></i>
+          <select id="monthSelector" class="bg-transparent text-xs sm:text-sm font-semibold text-white focus:outline-none cursor-pointer">
+            <!-- Options dynamically populated by JS -->
+          </select>
+        </div>
+
+        <button id="addExpenseHeaderBtn" onclick="openExpenseModal()" class="hidden sm:flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-md transition">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>إضافة مصروف</span>
+        </button>
+
+        <button id="exportCsvHeaderBtn" onclick="exportCollectionsCSV()" class="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition" title="تصدير كشف Excel">
+          <i data-lucide="download" class="w-5 h-5"></i>
+        </button>
+
+        <!-- Clear Data Button -->
+        <button id="clearDataHeaderBtn" onclick="confirmClearData()" class="p-2 bg-rose-600/20 text-rose-300 border border-rose-500/30 hover:bg-rose-600 hover:text-white rounded-xl transition flex items-center gap-1.5 text-xs font-bold" title="مسح البيانات">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          <span class="hidden md:inline">مسح البيانات</span>
+        </button>
+
+        <!-- Active User Profile & Logout -->
+        <div id="userProfileBadge" class="flex items-center space-x-2 space-x-reverse bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs">
+          <div class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs">
+            <i data-lucide="user" class="w-4 h-4"></i>
+          </div>
+          <div class="hidden sm:block text-right">
+            <span id="currentUserName" class="block font-bold text-white leading-tight">الزائر</span>
+            <span id="currentUserRole" class="block text-[10px] text-emerald-400">مستخدم</span>
+          </div>
+          <button onclick="logout()" class="p-1 text-slate-400 hover:text-rose-400 rounded-lg transition" title="تسجيل الخروج">
+            <i data-lucide="log-out" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- MAIN BODY LAYOUT -->
+  <div class="flex-1 flex max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 gap-6">
+
+    <!-- SIDEBAR NAVIGATION -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 right-0 z-30 w-64 bg-white border-l border-slate-200 lg:border-none lg:bg-transparent transform translate-x-full lg:translate-x-0 transition-transform duration-300 ease-in-out flex flex-col p-4 lg:p-0">
+      
+      <div class="lg:hidden flex justify-between items-center mb-6 pb-3 border-b border-slate-100">
+        <span class="font-bold text-slate-800">قائمة التنقل</span>
+        <button onclick="document.getElementById('sidebar').classList.add('-translate-x-full')" class="p-1 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <nav class="space-y-1.5">
+        <button data-tab="dashboard" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold bg-emerald-600 text-white shadow-sm transition">
+          <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+          <span>لوحة التحكم والتحليلات</span>
+        </button>
+
+        <button data-tab="collections" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="check-square" class="w-5 h-5"></i>
+          <span>تحصيل الصيانة الشهرية</span>
+        </button>
+
+        <button data-tab="expenses" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="wrench" class="w-5 h-5"></i>
+          <span>أعمال الصيانة والمصروفات</span>
+        </button>
+
+        <button data-tab="apartments" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="home" class="w-5 h-5"></i>
+          <span>دليل الشقق والمالكين</span>
+        </button>
+
+        <button data-tab="reports" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="pie-chart" class="w-5 h-5"></i>
+          <span>التقارير والتصدير</span>
+        </button>
+
+        <button data-tab="users" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="shield-check" class="w-5 h-5"></i>
+          <span>إدارة المستخدمين والصلاحيات</span>
+        </button>
+
+        <button data-tab="resident_portal" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="user-check" class="w-5 h-5"></i>
+          <span>بوابة الساكن (إرسال الإيصالات)</span>
+        </button>
+
+        <button data-tab="cameras" class="tab-btn w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition">
+          <i data-lucide="video" class="w-5 h-5 text-indigo-600"></i>
+          <span>كاميرات المراقبة (Hikvision)</span>
+        </button>
+      </nav>
+
+      <!-- Building Info Card in Sidebar -->
+      <div class="mt-auto pt-6 border-t border-slate-200 text-xs text-slate-500 space-y-2">
+        <div class="bg-slate-100 p-3 rounded-xl">
+          <div id="sidebarBoardTitle" class="font-bold text-slate-700 mb-1 flex items-center gap-1">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+            اتحاد الملاك
+          </div>
+          <p id="sidebarTreasurerName">أمين الصندوق: عقيد محمد توفيق</p>
+          <p id="sidebarTotalUnits">عدد الوحدات: 24 شقة مسجلة</p>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENT PANELS CONTAINER -->
+    <main class="flex-1 min-w-0">
+
+      <!-- ================= TAB 1: FINANCIAL DASHBOARD ================= -->
+      <section id="tab-dashboard" class="tab-content space-y-6">
+        
+        <!-- Summary Cards Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          
+          <!-- Card 1: Total Collections -->
+          <div class="glass-card p-5 rounded-2xl relative overflow-hidden">
+            <div class="flex justify-between items-start">
+              <div>
+                <span class="text-xs font-semibold text-slate-500 block mb-1">التحصيلات الشهرية</span>
+                <h3 id="kpiTotalCollected" class="text-2xl font-black text-emerald-600">0 ج.م</h3>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <i data-lucide="arrow-down-left" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <!-- Progress Bar -->
+            <div class="mt-4 pt-2 border-t border-slate-100">
+              <div class="flex justify-between text-xs text-slate-500 mb-1">
+                <span>نسبة التحصيل</span>
+                <span id="kpiPaidCount" class="font-bold text-slate-700">0 / 12</span>
+              </div>
+              <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div id="kpiCollectionProgress" class="h-full bg-emerald-500 transition-all duration-500" style="width: 0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Total Expenses -->
+          <div class="glass-card p-5 rounded-2xl">
+            <div class="flex justify-between items-start">
+              <div>
+                <span class="text-xs font-semibold text-slate-500 block mb-1">مصروفات الصيانة الشهرية</span>
+                <h3 id="kpiTotalExpenses" class="text-2xl font-black text-rose-600">0 ج.م</h3>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                <i data-lucide="arrow-up-right" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <p class="mt-4 text-xs text-slate-400 pt-2 border-t border-slate-100">يشمل الصيانة الدورية والنظافة</p>
+          </div>
+
+          <!-- Card 3: Net Treasury Balance -->
+          <div class="glass-card p-5 rounded-2xl">
+            <div class="flex justify-between items-start">
+              <div>
+                <span class="text-xs font-semibold text-slate-500 block mb-1">رصيد الخزينة الحالي</span>
+                <h3 id="kpiTreasuryBalance" class="text-2xl font-black text-indigo-600">0 ج.م</h3>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                <i data-lucide="wallet" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <p class="mt-4 text-xs text-slate-400 pt-2 border-t border-slate-100">صافي المتبقي بخزينة العمارة</p>
+          </div>
+
+          <!-- Card 4: Unpaid Units -->
+          <div class="glass-card p-5 rounded-2xl">
+            <div class="flex justify-between items-start">
+              <div>
+                <span class="text-xs font-semibold text-slate-500 block mb-1">الشقق المتأخرة</span>
+                <h3 id="kpiUnpaidCount" class="text-2xl font-black text-amber-600">0 شقق</h3>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <i data-lucide="clock" class="w-5 h-5"></i>
+              </div>
+            </div>
+            <button id="filterUnpaidQuickBtn" class="mt-3 text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 hover:underline">
+              <span>عرض الشقق غير المسددة</span>
+              <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <!-- Bar Chart -->
+          <div class="glass-card p-5 rounded-2xl lg:col-span-2 flex flex-col">
+            <h3 class="text-base font-bold text-slate-800 mb-4 flex items-center gap-2">
+              <i data-lucide="bar-chart-3" class="w-5 h-5 text-emerald-600"></i>
+              المقارنة المالية للشهر الجاري
+            </h3>
+            <div class="h-64 relative w-full flex-1">
+              <canvas id="financialBarChart"></canvas>
+            </div>
+          </div>
+
+          <!-- Pie Chart -->
+          <div class="glass-card p-5 rounded-2xl flex flex-col">
+            <h3 class="text-base font-bold text-slate-800 mb-4 flex items-center gap-2">
+              <i data-lucide="pie-chart" class="w-5 h-5 text-indigo-600"></i>
+              توزيع المصروفات حسب الفئة
+            </h3>
+            <div class="h-64 relative w-full flex-1">
+              <canvas id="expensePieChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 2: COLLECTIONS & PAYMENTS ================= -->
+      <section id="tab-collections" class="tab-content space-y-6 hidden">
+        
+        <!-- Pending Resident Submissions Queue (Collector View) -->
+        <div id="pendingSubmissionsSection" class="glass-card p-5 rounded-2xl border-2 border-emerald-500/30 bg-emerald-50/30">
+          <h3 class="text-base font-bold text-slate-800 mb-3 flex items-center justify-between">
+            <span class="flex items-center gap-2">
+              <i data-lucide="clock" class="w-5 h-5 text-emerald-600"></i>
+              طلبات سداد السكان المعلقة قيد المراجعة (Resident Receipt Submissions)
+            </span>
+            <span id="pendingSubmissionsBadge" class="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-600 text-white">0 طلبات</span>
+          </h3>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-right">
+              <thead class="bg-white/80 text-slate-700 text-xs font-bold border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3">الشقة والساكن</th>
+                  <th class="px-4 py-3">عن شهر</th>
+                  <th class="px-4 py-3">المبلغ وطريقة الدفع</th>
+                  <th class="px-4 py-3">صورة إيصال التحويل</th>
+                  <th class="px-4 py-3">تاريخ الإرسال</th>
+                  <th class="px-4 py-3 text-left">موافقة / رفض</th>
+                </tr>
+              </thead>
+              <tbody id="pendingSubmissionsTableBody" class="divide-y divide-slate-100 text-xs">
+                <!-- Data populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Header & Action Bar -->
+        <div class="glass-card p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-4">
+          <div class="flex items-center gap-3 w-full sm:w-auto">
+            <!-- Search Input -->
+            <div class="relative flex-1 sm:w-64">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute top-3 right-3"></i>
+              <input id="collectionSearchInput" type="text" placeholder="بحث برقم الشقة أو المالك..." class="w-full pl-3 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <!-- Status Filter Dropdown -->
+            <select id="collectionStatusFilter" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none shadow-sm">
+              <option value="الكل">جميع الحالات</option>
+              <option value="تم الدفع">تم الدفع (مسدد)</option>
+              <option value="معلق">معلق (غير مسدد)</option>
+            </select>
+          </div>
+
+          <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+            <button onclick="exportCollectionsCSV()" class="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-bold px-3.5 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              تصدير كشف Excel
+            </button>
+          </div>
+        </div>
+
+        <!-- Collections Table Card -->
+        <div class="glass-card rounded-2xl overflow-hidden shadow-sm border border-slate-200">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right">
+              <thead class="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3.5">الشقة</th>
+                  <th class="px-4 py-3.5">اسم المالك</th>
+                  <th class="px-4 py-3.5">المبلغ المستحق</th>
+                  <th class="px-4 py-3.5">حالة السداد</th>
+                  <th class="px-4 py-3.5">تاريخ وطريقة الدفع</th>
+                  <th class="px-4 py-3.5">رقم الإيصال</th>
+                  <th class="px-4 py-3.5 text-left">إجراءات سريعة</th>
+                </tr>
+              </thead>
+              <tbody id="collectionsTableBody" class="divide-y divide-slate-100">
+                <!-- Data populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 3: EXPENSES & MAINTENANCE LEDGER ================= -->
+      <section id="tab-expenses" class="tab-content space-y-6 hidden">
+        
+        <!-- Header & Action Bar -->
+        <div class="glass-card p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-4">
+          <div class="flex items-center gap-3 w-full sm:w-auto flex-wrap">
+            <div class="relative flex-1 sm:w-60">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute top-3 right-3"></i>
+              <input id="expenseSearchInput" type="text" placeholder="بحث في صيانات العمارة..." class="w-full pl-3 pr-9 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <select id="expenseCategoryFilter" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none shadow-sm">
+              <option value="الكل">كل الفئات</option>
+              <option value="صيانة المصعد">صيانة المصعد</option>
+              <option value="نظافة ورعاية">نظافة ورعاية</option>
+              <option value="حراسة وأمن">حراسة وأمن</option>
+              <option value="كهرباء ومرافق">كهرباء ومرافق</option>
+              <option value="سباكة ومياه">سباكة ومياه</option>
+              <option value="إصلاحات طارئة">إصلاحات طارئة</option>
+            </select>
+
+            <select id="expenseStatusFilter" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none shadow-sm">
+              <option value="الكل">كل الحالات</option>
+              <option value="تم التنفيذ">تم التنفيذ</option>
+              <option value="قيد التنفيذ">قيد التنفيذ</option>
+            </select>
+          </div>
+
+          <button onclick="openExpenseModal()" class="w-full sm:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center justify-center gap-1.5 transition shadow-sm">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            إضافة مصروف صيانة
+          </button>
+        </div>
+
+        <!-- Expenses Table -->
+        <div class="glass-card rounded-2xl overflow-hidden shadow-sm border border-slate-200">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right">
+              <thead class="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3.5">بيان المصروف / العمل</th>
+                  <th class="px-4 py-3.5">الفئة</th>
+                  <th class="px-4 py-3.5">التكلفة (ج.م)</th>
+                  <th class="px-4 py-3.5">تاريخ التنفيذ</th>
+                  <th class="px-4 py-3.5">الفني / المقاول</th>
+                  <th class="px-4 py-3.5">حالة التنفيذ</th>
+                  <th class="px-4 py-3.5 text-left">إجراءات</th>
+                </tr>
+              </thead>
+              <tbody id="expensesTableBody" class="divide-y divide-slate-100">
+                <!-- Data populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 4: APARTMENTS DIRECTORY ================= -->
+      <section id="tab-apartments" class="tab-content space-y-6 hidden">
+        
+        <div class="glass-card p-4 rounded-2xl flex justify-between items-center">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">دليل الشقق والمالكين</h2>
+            <p class="text-xs text-slate-500">إدارة بيانات 12 وحدة سكنية ورسوف الصيانة الشهرية</p>
+          </div>
+          <button onclick="openApartmentModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            إضافة شقة جديدة
+          </button>
+        </div>
+
+        <div class="glass-card rounded-2xl overflow-hidden border border-slate-200">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right">
+              <thead class="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3.5">رقم الشقة</th>
+                  <th class="px-4 py-3.5">الدور</th>
+                  <th class="px-4 py-3.5">بيانات المالك</th>
+                  <th class="px-4 py-3.5">بيانات المستأجر</th>
+                  <th class="px-4 py-3.5">قيمة الاشتراك الشهري</th>
+                  <th class="px-4 py-3.5">ملاحظات</th>
+                  <th class="px-4 py-3.5 text-left">تعديل / حذف</th>
+                </tr>
+              </thead>
+              <tbody id="apartmentsTableBody" class="divide-y divide-slate-100">
+                <!-- Data populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 5: FINANCIAL REPORTS ================= -->
+      <section id="tab-reports" class="tab-content space-y-6 hidden">
+        <div id="reportsContentArea">
+          <!-- Content generated dynamically in JS -->
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: ADMIN USERS & PRIVILEGES MANAGEMENT ================= -->
+      <section id="tab-users" class="tab-content space-y-6 hidden">
+        
+        <!-- Building Board & Treasurer Settings Card -->
+        <div class="glass-card p-6 rounded-2xl border border-emerald-500/20 shadow-sm">
+          <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+            <div>
+              <h2 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                <i data-lucide="building" class="w-5 h-5 text-emerald-600"></i>
+                إعدادات اتحاد الملاك وأمين الصندوق (Building Board Settings)
+              </h2>
+              <p class="text-xs text-slate-500">تحديث مسمى الاتحاد، اسم أمين الصندوق، وعدد وحدات العمارة المعتمدة</p>
+            </div>
+            <span class="px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-bold">صلاحيات المدير</span>
+          </div>
+
+          <form id="buildingSettingsForm" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">مسمى الكيان / الجمعية *</label>
+              <input id="settingBoardTitle" type="text" required placeholder="مثال: اتحاد الملاك" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-800 focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم أمين الصندوق / المسئول *</label>
+              <input id="settingTreasurerName" type="text" required placeholder="مثال: عقيد محمد توفيق" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-800 focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">إجمالي عدد وحدات العمارة *</label>
+              <input id="settingTotalUnits" type="number" required min="1" max="200" placeholder="24" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none">
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">الرصيد الافتتاحي للخزينة (ج.م)</label>
+              <input id="settingTreasuryInitial" type="number" required placeholder="10000" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-indigo-700 focus:outline-none">
+            </div>
+
+            <div class="md:col-span-2">
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم وعنوان العمارة بالكامل</label>
+              <input id="settingBuildingAddress" type="text" placeholder="الكيان سيتي، القاهرة" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none">
+            </div>
+
+            <div class="md:col-span-3 flex justify-end pt-2">
+              <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-2.5 rounded-xl text-xs flex items-center gap-2 shadow-sm transition">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                حفظ إعدادات اتحاد الملاك
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Users Table Card -->
+        <div class="glass-card p-4 rounded-2xl flex justify-between items-center">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">إدارة المستخدمين وصلاحيات الوصول</h2>
+            <p class="text-xs text-slate-500">إنشاء حسابات المستخدمين وتحديد أي صفحات يرغب المدير بتخصيصها لكل مستخدم</p>
+          </div>
+          <button onclick="openUserModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center gap-1.5 transition">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            إضافة مستخدم جديد
+          </button>
+        </div>
+
+        <div class="glass-card rounded-2xl overflow-hidden border border-slate-200">
+          <div class="overflow-x-auto">
+            <table class="w-full text-right">
+              <thead class="bg-slate-100/80 text-slate-700 text-xs font-bold border-b border-slate-200">
+                <tr>
+                  <th class="px-4 py-3.5">اسم المستخدم</th>
+                  <th class="px-4 py-3.5">الاسم الكامل</th>
+                  <th class="px-4 py-3.5">الدور</th>
+                  <th class="px-4 py-3.5">الصفحات / الصلاحيات المتاحة</th>
+                  <th class="px-4 py-3.5">تاريخ الإضافة</th>
+                  <th class="px-4 py-3.5 text-left">تعديل / حذف</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody" class="divide-y divide-slate-100">
+                <!-- Data populated by JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 7: RESIDENT OWNER PORTAL ================= -->
+      <section id="tab-resident_portal" class="tab-content space-y-6 hidden">
+        
+        <!-- Resident Unit Summary Banner -->
+        <div class="glass-card p-6 rounded-2xl bg-gradient-to-r from-emerald-900 to-slate-900 text-white shadow-xl">
+          <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <span class="text-xs text-emerald-400 font-bold block mb-1">بوابة المالك والساكن</span>
+              <h2 id="resUnitOwnerName" class="text-2xl font-black">شقة (101) - أحمد محمود الإمام</h2>
+              <p class="text-xs text-slate-300 mt-1">تابع مستحقات الصيانة الشهرية، أرسل إيصالات التحويل، وتابع حالة القبول أو الرفض</p>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center gap-3">
+              <div class="bg-white/10 backdrop-blur-md p-4 rounded-xl text-center min-w-[140px] border border-white/10">
+                <span class="text-xs text-slate-300 block">رسوم الصيانة الشهرية</span>
+                <span id="resUnitMonthlyFee" class="text-xl font-black text-emerald-400">500 ج.م</span>
+              </div>
+
+              <button onclick="openResidentProfileModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 py-3 rounded-xl text-xs flex items-center gap-2 shadow-lg transition border border-emerald-400/30">
+                <i data-lucide="user-check" class="w-4 h-4 text-emerald-200"></i>
+                تحديث / تسجيل بياناتي بالشقة
+              </button>
+
+              <button onclick="openMyUnitStatementModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold px-4 py-3 rounded-xl text-xs flex items-center gap-2 shadow-lg transition border border-slate-600">
+                <i data-lucide="file-text" class="w-4 h-4 text-emerald-400"></i>
+                كشف حساب الشقة الشامل
+              </button>
+            </div>
+          </div>
+        <!-- Dynamic Executive Unpaid Debt & Levy Alert Container -->
+        <div id="resDebtAlertContainer" class="hidden">
+          <!-- Dynamically populated by JS when unpaid debts/levies exist -->
+        </div>
+
+        <!-- Resident Filter Control Bar -->
+        <div class="glass-card p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border border-slate-200">
+          <div>
+            <h3 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <i data-lucide="filter" class="w-4 h-4 text-emerald-600"></i>
+              تصفية واستعلام مستحقات ومدفوعات الشقة
+            </h3>
+            <p class="text-[11px] text-slate-500">اختر تصفية العرض لاستعراض المدفوعات المسددة أو المديونيات والالتزامات غير المسددة</p>
+          </div>
+          <div class="flex items-center gap-2 w-full sm:w-auto">
+            <select id="resFilterSelect" onchange="filterResidentPortal(this.value)" class="w-full sm:w-auto form-input text-xs font-bold py-2 px-3 rounded-xl border-slate-300 text-slate-900 bg-white shadow-sm">
+              <option value="all">عرض الكل (جميع المستحقات والمدفوعات)</option>
+              <option value="unpaid">⚡ المديونيات والمستحقات غير المسددة (معلق)</option>
+              <option value="paid">✅ الاشتراكات المسددة (تم الدفع)</option>
+              <option value="levies">🔧 الالتزامات والصيانة الخاصة</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          
+          <!-- Column 1: Submit Payment Form -->
+          <div class="glass-card p-6 rounded-2xl">
+            <h3 class="text-base font-bold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+              <i data-lucide="upload-cloud" class="w-5 h-5 text-emerald-600"></i>
+              إرسال صورة إيصال الدفع / التحويل
+            </h3>
+
+            <form id="residentPaymentForm" class="space-y-4" enctype="multipart/form-data">
+              <input type="hidden" id="resUnitNumberInput" name="unitNumber">
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">عن شهر *</label>
+                <select id="resMonthSelect" name="monthYear" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-emerald-500 shadow-sm">
+                  <!-- Dynamically populated -->
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">المبلغ المحول (ج.م) *</label>
+                <input id="resAmountInput" type="number" name="amount" required value="500" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-700 focus:outline-none">
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">طريقة الدفع المحول بها</label>
+                <select name="paymentMethod" id="resPaymentMethodSelect" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-white focus:outline-none shadow-sm">
+                  <option value="تحويل بنكي (InstaPay)">تحويل بنكي (InstaPay / الأهلي / CIB)</option>
+                  <option value="محفظة إلكترونية (فودافون كاش)">محفظة إلكترونية (فودافون كاش / أورانج)</option>
+                  <option value="كاش للحارس">كاش نقداً لحارس العمارة</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">صورة إيصال التحويل / السداد *</label>
+                <input type="file" name="proofImage" accept="image/*" required class="w-full text-xs text-slate-500 file:mr-0 file:ml-2 file:py-2 file:px-3 file:rounded-xl file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold">
+              </div>
+
+              <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-sm transition flex items-center justify-center gap-2">
+                <i data-lucide="send" class="w-4 h-4"></i>
+                إرسال الإيصال للمراجعة
+              </button>
+            </form>
+          </div>
+
+          <!-- Column 2: History & Rejection Alerts -->
+          <div class="glass-card p-6 rounded-2xl lg:col-span-2 space-y-4">
+            <h3 class="text-base font-bold text-slate-800 flex items-center gap-2 border-b border-slate-100 pb-3">
+              <i data-lucide="history" class="w-5 h-5 text-indigo-600"></i>
+              سجل الطلبات السابقة وحالة الموافقة / الرفض
+            </h3>
+
+            <div id="resSubmissionsContainer" class="space-y-3">
+              <!-- Dynamically populated by JS -->
+            </div>
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- ================= TAB 8: HIKVISION CAMERAS & CCTV MONITORING ================= -->
+      <section id="tab-cameras" class="tab-content hidden space-y-6">
+        <!-- Cameras Header & Controls -->
+        <div class="glass-card p-6 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold mb-2">
+              <i data-lucide="video" class="w-3.5 h-3.5 text-indigo-600"></i>
+              نظام البث الحي لكاميرات المراقبة - Hikvision CCTV
+            </div>
+            <h2 class="text-xl font-black text-slate-800">بث كاميرات العمارة والمداخل بالوقت الفعلي</h2>
+            <p class="text-xs text-slate-500 mt-1">عرض جميع الكاميرات، التحكم في زوايا الرؤية (PTZ)، وإدارة صلاحيات المشاهدة</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <div class="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold">
+              <button onclick="setCameraGrid('1x1')" class="px-3 py-1.5 rounded-lg transition hover:bg-white">شاشة كاملة</button>
+              <button onclick="setCameraGrid('2x2')" class="px-3 py-1.5 rounded-lg bg-white shadow-sm text-indigo-600">2 × 2</button>
+              <button onclick="setCameraGrid('3x3')" class="px-3 py-1.5 rounded-lg transition hover:bg-white">3 × 3</button>
+            </div>
+            <button id="addCameraHeaderBtn" onclick="openCameraModal()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition">
+              <i data-lucide="plus-circle" class="w-4 h-4"></i>
+              إضافة كاميرا Hikvision جديدة
+            </button>
+          </div>
+        </div>
+
+        <!-- Camera Streams Grid Container -->
+        <div id="camerasGridContainer" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <!-- Dynamic camera feeds rendered by JS -->
+        </div>
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- ================= MODALS SECTION ================= -->
+
+  <!-- Reject Reason Modal -->
+  <div id="rejectModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-rose-700 text-base flex items-center gap-2">
+          <i data-lucide="x-circle" class="w-5 h-5"></i>
+          رفض إيصال السداد مع توضيح السبب
+        </h3>
+        <button onclick="closeRejectModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="rejectForm" class="space-y-4">
+        <input type="hidden" id="rejectSubmissionId">
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">سبب الرفض (سيظهر للساكن في حسابه) *</label>
+          <textarea id="rejectionReasonInput" rows="3" required placeholder="مثال: الصورة غير واضحة، المبلغ ناقص 100 ج.م، رقم التحويل غير متطابق..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none focus:border-rose-500"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeRejectModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm">تأكيد الرفض والإرسال للساكن</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Image Preview Modal -->
+  <div id="imagePreviewModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-4 shadow-2xl relative max-h-[90vh] flex flex-col">
+      <div class="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
+        <h4 class="font-bold text-slate-800 text-sm">معاينة صورة إيصال تحويل الصيانة</h4>
+        <button onclick="document.getElementById('imagePreviewModal').classList.add('hidden')" class="p-1 text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="flex-1 overflow-auto text-center bg-slate-900 rounded-xl p-2 flex items-center justify-center">
+        <img id="previewModalImage" src="" alt="إيصال الدفع" class="max-h-[70vh] w-auto max-w-full rounded-lg object-contain">
+      </div>
+    </div>
+  </div>
+
+  <!-- Resident Payment Request & Receipt Detail Modal (Opens on Double Click or View Details) -->
+  <div id="residentDetailModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden">
+      <!-- Modal Header -->
+      <div class="flex justify-between items-center pb-3 border-b border-slate-100">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
+            <i data-lucide="file-text" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="font-black text-slate-800 text-base">تفاصيل طلب السداد / إيصال التحويل</h3>
+            <p id="resDetailSubTitle" class="text-xs text-slate-500">سجل المدفوعات والطلبات السابقة</p>
+          </div>
+        </div>
+        <button onclick="closeResidentDetailModal()" class="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-xl transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body (Scrollable) -->
+      <div class="flex-1 overflow-y-auto space-y-4 py-4 px-1">
+        
+        <!-- Status & Amount Header Card -->
+        <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white p-4 rounded-2xl flex justify-between items-center shadow-md">
+          <div>
+            <span class="text-xs text-emerald-300 font-semibold block mb-0.5">حالة الطلب والحساب</span>
+            <span id="resDetailStatusBadge" class="px-3 py-1 rounded-full text-xs font-black inline-block"></span>
+            <span id="resDetailMonthTitle" class="block text-sm font-extrabold text-white mt-2"></span>
+          </div>
+          <div class="text-left">
+            <span class="text-xs text-slate-300 block">المبلغ المدفوع / المستحق</span>
+            <span id="resDetailAmountText" class="text-2xl font-black text-emerald-400"></span>
+          </div>
+        </div>
+
+        <!-- Details Grid -->
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <span class="text-slate-400 block mb-1">وحدة الساكن والمالك</span>
+            <span id="resDetailUnitText" class="font-extrabold text-slate-800 text-sm"></span>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <span class="text-slate-400 block mb-1">طريقة الدفع المحول بها</span>
+            <span id="resDetailMethodText" class="font-extrabold text-slate-800 text-sm"></span>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <span class="text-slate-400 block mb-1">تاريخ إرسال الإيصال</span>
+            <span id="resDetailDateText" class="font-extrabold text-slate-800 text-sm"></span>
+          </div>
+
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <span class="text-slate-400 block mb-1">رقم الإيصال / المرجع</span>
+            <span id="resDetailRefText" class="font-extrabold text-slate-800 text-sm"></span>
+          </div>
+        </div>
+
+        <!-- Rejection Callout Box (If Rejected) -->
+        <div id="resDetailRejectBox" class="p-3.5 bg-rose-50 text-rose-900 rounded-xl text-xs border border-rose-200 space-y-1 hidden">
+          <div class="font-extrabold flex items-center gap-1 text-rose-700 text-sm">
+            <i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600"></i>
+            سبب رفض الطلب من قِبل التحصيل / أمين الصندوق:
+          </div>
+          <p id="resDetailRejectReason" class="font-bold text-rose-800 bg-white p-2.5 rounded-lg border border-rose-200"></p>
+        </div>
+
+        <!-- Receipt Image Preview Section -->
+        <div class="border-t border-slate-200 pt-3">
+          <div class="flex justify-between items-center mb-2">
+            <span class="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="image" class="w-4 h-4 text-emerald-600"></i>
+              صورة إيصال التحويل / السداد المرفقة
+            </span>
+            <button id="resDetailZoomBtn" onclick="" class="text-[11px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1">
+              <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+              تكبير الصورة
+            </button>
+          </div>
+
+          <div class="bg-slate-900 rounded-2xl p-2 text-center min-h-[160px] flex items-center justify-center border border-slate-800 shadow-inner">
+            <img id="resDetailImage" src="" alt="إيصال السداد" class="max-h-[260px] w-auto max-w-full rounded-xl object-contain shadow-md cursor-pointer">
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Modal Footer Actions -->
+      <div class="pt-3 border-t border-slate-100 flex justify-between items-center gap-2">
+        <button id="resDetailPrintBtn" onclick="" class="px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded-xl text-xs font-bold flex items-center gap-1.5 transition">
+          <i data-lucide="printer" class="w-4 h-4"></i>
+          طباعة إيصال السداد
+        </button>
+        
+        <button onclick="closeResidentDetailModal()" class="px-5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold shadow-sm transition">
+          إغلاق النافذة
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resident Self-Registration & Profile Update Modal -->
+  <div id="residentProfileModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-black text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="user-check" class="w-5 h-5 text-emerald-600"></i>
+          تسجيل / تحديث بيانات المالك والساكن
+        </h3>
+        <button onclick="closeResidentProfileModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="residentProfileForm" onsubmit="handleResidentProfileSubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">رقم الشقة / الوحدة *</label>
+          <input id="resProfileUnitInput" type="text" required readonly class="w-full px-3 py-2 border border-slate-200 bg-slate-100 rounded-xl text-sm font-extrabold text-slate-800 focus:outline-none">
+        </div>
+
+        <!-- Owner Section -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-3">
+          <span class="block text-xs font-black text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="user" class="w-4 h-4 text-emerald-600"></i>
+            بيانات المالك (Owner)
+          </span>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المالك بالكامل *</label>
+            <input id="resProfileNameInput" type="text" required placeholder="مثال: م. أحمد محمود الإمام" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-emerald-500 shadow-sm">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم هاتف المالك *</label>
+            <input id="resProfilePhoneInput" type="text" required placeholder="مثال: 01012345678" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-emerald-500 shadow-sm">
+          </div>
+        </div>
+
+        <!-- Tenant Section -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-3">
+          <span class="block text-xs font-black text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="users" class="w-4 h-4 text-blue-600"></i>
+            بيانات المستأجر (Tenant - اختيارية إذا كانت مؤجرة)
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستأجر</label>
+              <input id="resProfileTenantNameInput" type="text" placeholder="مثال: د. علي حسن" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-blue-500 shadow-sm">
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">رقم هاتف المستأجر</label>
+              <input id="resProfileTenantPhoneInput" type="text" placeholder="مثال: 01198765432" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-blue-500 shadow-sm">
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الدور</label>
+            <input id="resProfileFloorInput" type="number" placeholder="مثال: 1" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-emerald-500 shadow-sm">
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رسوم الصيانة (ج.م)</label>
+            <input id="resProfileFeeInput" type="number" readonly value="500" class="w-full px-3 py-2 border border-slate-200 bg-slate-100 rounded-xl text-sm font-extrabold text-emerald-700 focus:outline-none">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل وملاحظات الوحدة / الشقة (Department Info)</label>
+          <textarea id="resProfileNotesInput" rows="2" placeholder="أية ملاحظات خاصة بالشقة، تفاصيل التسليم، إلخ..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-white focus:outline-none focus:border-emerald-500 shadow-sm"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="closeResidentProfileModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold">إلغاء</button>
+          <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            حفظ وتحديث البيانات
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 0. LOGIN MODAL OVERLAY -->
+  <div id="loginModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-900 via-slate-950 to-black transition-all duration-500 overflow-y-auto">
+    
+    <!-- Background Ambient Glows -->
+    <div class="absolute top-1/4 right-1/4 w-96 h-96 bg-emerald-600/15 rounded-full filter blur-[120px] pointer-events-none"></div>
+    <div class="absolute bottom-1/4 left-1/4 w-96 h-96 bg-teal-600/10 rounded-full filter blur-[120px] pointer-events-none"></div>
+
+    <!-- Main Container Card -->
+    <div class="bg-slate-900/90 backdrop-blur-2xl rounded-3xl max-w-4xl w-full border border-slate-800 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] overflow-hidden grid grid-cols-1 md:grid-cols-12 relative z-10 my-auto">
+      
+      <!-- Right Column: Building Showcase Hero Panel (RTL First) -->
+      <div class="md:col-span-5 relative p-8 flex flex-col justify-between text-white overflow-hidden min-h-[300px] md:min-h-[480px]">
+        <!-- Background Image with Gradient Overlay -->
+        <div class="absolute inset-0 bg-cover bg-center transition-all duration-700 transform hover:scale-105" style="background-image: linear-gradient(to top, rgba(15, 23, 42, 0.95), rgba(15, 23, 42, 0.4)), url('/images/pro_building_242_bg.png');"></div>
+        <div class="absolute inset-0 bg-gradient-to-tr from-emerald-950/60 via-transparent to-slate-900/40"></div>
+
+        <!-- Top Content -->
+        <div class="relative z-10">
+          <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-4 backdrop-blur-md">
+            <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+            النظام المعتمد لإدارة العمارة
+          </div>
+          <h1 class="text-2xl font-black leading-tight tracking-wide text-white drop-shadow-md">
+            نظام إدارة العمارة
+          </h1>
+          <p class="text-xs text-emerald-300 font-bold mt-1">عمارة الياسمين (242) - الكيان سيتي</p>
+        </div>
+
+        <!-- Bottom Content -->
+        <div class="relative z-10 space-y-3 pt-6 border-t border-white/10">
+          <div class="flex items-center gap-2.5 text-xs text-slate-200">
+            <div class="w-6 h-6 rounded-lg bg-emerald-500/30 flex items-center justify-center text-emerald-300">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            </div>
+            <span>تحصيل الصيانة الشهرية ومتابعة المتأخرات</span>
+          </div>
+
+          <div class="flex items-center gap-2.5 text-xs text-slate-200">
+            <div class="w-6 h-6 rounded-lg bg-emerald-500/30 flex items-center justify-center text-emerald-300">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            </div>
+            <span>إصدار وتنظيم إيصالات السداد الإلكترونية</span>
+          </div>
+
+          <div class="flex items-center gap-2.5 text-xs text-slate-200">
+            <div class="w-6 h-6 rounded-lg bg-emerald-500/30 flex items-center justify-center text-emerald-300">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            </div>
+            <span>صلاحيات خاصة للماليك، الفنيين والمحصلين</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Left Column: Modern Form Panel -->
+      <div class="md:col-span-7 p-8 sm:p-10 flex flex-col justify-center bg-slate-900/60">
+        
+        <div class="mb-6">
+          <h2 class="text-2xl font-black text-white">تسجيل الدخول</h2>
+          <p class="text-xs text-slate-400 mt-1">يرجى إدخال اسم المستخدم وكلمة المرور للمتابعة</p>
+        </div>
+
+        <form id="loginForm" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1.5">اسم المستخدم</label>
+            <div class="relative">
+              <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute top-3.5 right-3.5"></i>
+              <input id="loginUsername" type="text" required placeholder="ادخل اسم المستخدم..." class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1.5">كلمة المرور</label>
+            <div class="relative">
+              <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute top-3.5 right-3.5"></i>
+              <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full pr-10 pl-3 py-3 bg-slate-800/80 border border-slate-700 rounded-xl text-sm font-medium text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition">
+            </div>
+          </div>
+
+          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-emerald-900/40 text-sm transition flex items-center justify-center gap-2 mt-2">
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            دخول للنظام
+          </button>
+        </form>
+
+        <!-- Quick Demo Login Shortcuts -->
+        <div class="mt-8 pt-5 border-t border-slate-800/80">
+          <span class="text-xs font-bold text-slate-400 block mb-2.5">دخول سريع بحساب تجريبي:</span>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="quickLogin('admin', '123')" class="px-3 py-1.5 bg-emerald-950/80 text-emerald-300 border border-emerald-800/60 rounded-xl text-xs font-bold hover:bg-emerald-900 transition flex items-center gap-1">
+              👑 المدير (admin)
+            </button>
+
+            <button onclick="quickLogin('tech', '123')" class="px-3 py-1.5 bg-blue-950/80 text-blue-300 border border-blue-800/60 rounded-xl text-xs font-bold hover:bg-blue-900 transition flex items-center gap-1">
+              🔧 الفني (tech)
+            </button>
+
+            <button onclick="quickLogin('collector', '123')" class="px-3 py-1.5 bg-amber-950/80 text-amber-300 border border-amber-800/60 rounded-xl text-xs font-bold hover:bg-amber-900 transition flex items-center gap-1">
+              💵 المحصل (collector)
+            </button>
+
+            <button onclick="quickLogin('resident101', '123')" class="px-3 py-1.5 bg-purple-950/80 text-purple-300 border border-purple-800/60 rounded-xl text-xs font-bold hover:bg-purple-900 transition flex items-center gap-1">
+              🏠 الساكن 101
+            </button>
+
+            <button onclick="quickLogin('resident102', '123')" class="px-3 py-1.5 bg-teal-950/80 text-teal-300 border border-teal-800/60 rounded-xl text-xs font-bold hover:bg-teal-900 transition flex items-center gap-1">
+              🏠 الساكن 102
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 5. User Edit/Add Modal -->
+  <div id="userModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="user-check" class="w-5 h-5 text-emerald-600"></i>
+          بيانات المستخدم وصلاحيات الصفحات
+        </h3>
+        <button onclick="closeUserModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="userForm" class="space-y-4">
+        <input type="hidden" id="userIdInput">
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم (Login Username) *</label>
+            <input id="userNameInput" type="text" required placeholder="مثال: tech_user" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500 dir-ltr text-right">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور (Password) *</label>
+            <input id="userPassInput" type="text" required placeholder="123" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-mono focus:outline-none focus:border-emerald-500 dir-ltr text-right">
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">الاسم الكامل / الصفة *</label>
+          <input id="userFullNameInput" type="text" required placeholder="مثال: فني صيانة المصعد" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">الدور في النظام</label>
+          <select id="userRoleSelect" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 bg-white focus:outline-none shadow-sm">
+            <option value="user">مستخدم عادي (User)</option>
+            <option value="admin">مدير نظام (Admin)</option>
+            <option value="resident">ساكن / مالك شقة (Resident)</option>
+          </select>
+        </div>
+
+        <!-- Permissions Checkboxes -->
+        <div class="bg-slate-50 p-4 rounded-xl border border-slate-200">
+          <span class="block text-xs font-extrabold text-slate-800 mb-2">تحديد الصفحات المتاحة للمستخدم (Privileges):</span>
+          
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="dashboard" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>لوحة التحكم والتحليلات</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="collections" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>تحصيل الصيانة الشهرية</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="expenses" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>أعمال الصيانة والمصروفات</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="apartments" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>دليل الشقق والمالكين</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="reports" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>التقارير والتصدير</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="users" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>إدارة المستخدمين والصلاحيات</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="resident_portal" class="w-4 h-4 accent-emerald-600 rounded">
+              <span>بوابة الساكن (إرسال الإيصالات)</span>
+            </label>
+
+            <label class="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+              <input type="checkbox" name="userPerm" value="cameras" class="w-4 h-4 accent-indigo-600 rounded">
+              <span class="font-bold text-indigo-700">🎥 كاميرات المراقبة (Hikvision)</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3">
+          <button type="button" onclick="closeUserModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">حفظ المستخدم</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 1. Detailed Payment Modal -->
+  <div id="payModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600"></i>
+          تسجيل دفعة صيانة الشقة
+        </h3>
+        <button onclick="closePayModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="payForm" class="space-y-4">
+        <input type="hidden" id="payCollectionId">
+
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <span class="text-xs text-slate-500 block">وحدة الساكن</span>
+          <span id="payUnitOwnerText" class="font-bold text-slate-800 text-sm">شقة (101) - أحمد محمود</span>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">المبلغ المطلوب (ج.م)</label>
+          <input id="payAmountInput" type="number" required class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-700 focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">طريقة الدفع</label>
+          <select id="payMethodSelect" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 bg-white focus:outline-none shadow-sm">
+            <option value="كاش">كاش (نقداً للحارس / أمين الصندوق)</option>
+            <option value="تحويل بنكي">تحويل بنكي (InstaPay / الأهلي / CIB)</option>
+            <option value="محفظة إلكترونية">محفظة إلكترونية (فودافون كاش / أورانج)</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات سداد</label>
+          <textarea id="payNotesInput" rows="2" placeholder="أية ملاحظات إضافية..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3">
+          <button type="button" onclick="closePayModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">تأكيد السداد واستخراج الإيصال</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Add Expense Modal -->
+  <div id="expenseModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="wrench" class="w-5 h-5 text-emerald-600"></i>
+          تسجيل بند مصروفات صيانة جديد
+        </h3>
+        <button onclick="closeExpenseModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="expenseForm" class="space-y-4" enctype="multipart/form-data">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">عنوان العملية / بيان المصروف *</label>
+          <input type="text" name="title" required placeholder="مثال: صيانة المصعد الدوري، نظافة المدخل..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="block text-xs font-bold text-slate-700">الفئة *</label>
+              <button type="button" onclick="openAddCategoryModal()" class="text-[11px] text-emerald-600 font-bold hover:underline flex items-center gap-0.5">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                فئة جديدة
+              </button>
+            </div>
+            <select name="category" id="expenseCategorySelect" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none text-slate-900 bg-white">
+              <!-- Dynamically populated from API -->
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">التكلفة الإجمالية (ج.م) *</label>
+            <input type="number" id="expenseCostInput" name="cost" required placeholder="0" oninput="recalculateLevyBreakdown()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-rose-600 focus:outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">تاريخ التنفيذ</label>
+            <input type="date" id="expenseDateInput" name="date" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم الفني / الشركة المقاولة</label>
+            <input type="text" name="contractor" placeholder="اسم المهندس / الفني" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">حالة التنفيذ</label>
+            <select name="status" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium focus:outline-none text-slate-900 bg-white">
+              <option value="تم التنفيذ">تم التنفيذ</option>
+              <option value="قيد التنفيذ">قيد التنفيذ</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">صورة الفاتورة / الإيصال</label>
+            <input type="file" name="receiptImage" accept="image/*" class="w-full text-xs text-slate-500 file:mr-0 file:ml-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:text-emerald-700 file:font-semibold">
+          </div>
+        </div>
+
+        <!-- Option to Levy / Collect from Apartment Owners -->
+        <div class="p-3.5 bg-amber-50/80 border border-amber-200 rounded-2xl space-y-3">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="expenseLevyCheck" name="collectFromOwners" value="true" class="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500" onchange="toggleLevyFields(this.checked)">
+            <span class="text-xs font-black text-amber-900">تحصيل هذا المصروف كالتزام خاص / صيانة مخصصة من الملاك</span>
+          </label>
+          <p class="text-[11px] text-amber-700 leading-relaxed">عند تفعيل هذا الخيار، سيتم تسجيل مديونية والتزام مالي مستحق على الشقق المحددة فقط وتضمينها في كشف حساب المالك وإشعارات التنبيه.</p>
+
+          <div id="levyOptionsContainer" class="hidden space-y-3 pt-2 border-t border-amber-200/80">
+            <!-- Preset Selection Controls -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-xs font-bold text-slate-800">تحديد الشقق المستهدفة بالتحصيل:</span>
+              <div class="flex items-center gap-1.5 text-[11px]">
+                <button type="button" onclick="selectPresetUnits('all')" class="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg font-bold border border-amber-300 transition">جميع الشقق (24)</button>
+                <button type="button" onclick="selectPresetUnits('occupied')" class="px-2.5 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded-lg font-bold border border-emerald-300 transition">الشاغلين فقط</button>
+                <button type="button" onclick="selectPresetUnits('none')" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold transition">إلغاء التحديد</button>
+              </div>
+            </div>
+
+            <!-- Per Unit Amount Input & Live Summary -->
+            <div class="grid grid-cols-2 gap-3 bg-white p-2.5 rounded-xl border border-amber-200 text-xs">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-700 mb-1">حصة الشقة الواحدة (ج.م)</label>
+                <input type="number" id="levyAmountInput" name="levyAmountPerUnit" placeholder="تلقائي حسب التحديد" oninput="recalculateLevyBreakdown()" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-bold text-emerald-700 focus:outline-none">
+              </div>
+              <div class="flex flex-col justify-center text-right">
+                <span class="text-[10px] text-slate-500 block">الشقق المحددة حالياً</span>
+                <span id="selectedUnitsCountBadge" class="font-extrabold text-indigo-700">24 شقة محددة</span>
+                <span id="levyCalcBreakdownBadge" class="text-[10px] font-bold text-emerald-600 block mt-0.5">الحصة: 0 ج.م / شقة</span>
+              </div>
+            </div>
+
+            <!-- Multi-Select Units Grid -->
+            <div>
+              <span class="block text-[11px] font-bold text-slate-700 mb-1.5">اختر الشقق المطلوبة بالضغط على المربع:</span>
+              <div id="unitCheckboxesGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-44 overflow-y-auto p-2 bg-white rounded-xl border border-slate-200 text-xs">
+                <!-- Checkboxes populated dynamically by JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">تفاصيل وملاحظات إضافية</label>
+          <textarea name="notes" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3">
+          <button type="button" onclick="closeExpenseModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">حفظ المصروف</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Add/Edit Apartment Modal -->
+  <div id="apartmentModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="home" class="w-5 h-5 text-emerald-600"></i>
+          بيانات الشقة والمالك
+        </h3>
+        <button onclick="closeApartmentModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="apartmentForm" class="space-y-4">
+        <input type="hidden" id="aptIdInput">
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">رقم الشقة *</label>
+            <input id="aptUnitInput" type="text" required placeholder="مثال: 101" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold focus:outline-none focus:border-emerald-500">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">الدور *</label>
+            <input id="aptFloorInput" type="number" required min="1" max="30" placeholder="1" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none">
+          </div>
+        </div>
+
+        <!-- Owner Details Section -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+          <span class="block text-xs font-bold text-slate-800 flex items-center gap-1">
+            <i data-lucide="user" class="w-3.5 h-3.5 text-emerald-600"></i>
+            بيانات المالك الأصلي (Owner)
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">اسم المالك *</label>
+              <input id="aptOwnerInput" type="text" required placeholder="مثال: م. أحمد محمود" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:border-emerald-500">
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">هاتف المالك</label>
+              <input id="aptPhoneInput" type="text" placeholder="01012345678" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs dir-ltr text-right focus:outline-none">
+            </div>
+          </div>
+        </div>
+
+        <!-- Tenant Details Section -->
+        <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-3">
+          <span class="block text-xs font-bold text-slate-800 flex items-center gap-1">
+            <i data-lucide="users" class="w-3.5 h-3.5 text-blue-600"></i>
+            بيانات المستأجر (Tenant - إن وجد)
+          </span>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">اسم المستأجر</label>
+              <input id="aptTenantNameInput" type="text" placeholder="مثال: د. علي حسن" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold focus:outline-none focus:border-blue-500">
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-700 mb-1">هاتف المستأجر</label>
+              <input id="aptTenantPhoneInput" type="text" placeholder="01198765432" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs dir-ltr text-right focus:outline-none">
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">رسوم الصيانة (ج.م) *</label>
+          <input id="aptFeeInput" type="number" required value="500" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-emerald-700 focus:outline-none">
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">ملاحظات</label>
+          <textarea id="aptNotesInput" rows="2" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs focus:outline-none"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3">
+          <button type="button" onclick="closeApartmentModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm">حفظ الشقة</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Printable Receipt Modal -->
+  <div id="receiptModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+      
+      <!-- Top Action Bar -->
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 no-print">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="receipt" class="w-5 h-5 text-emerald-600"></i>
+          معاينة وصل الاستلام للطباعة والمشاركة
+        </h3>
+        <div class="flex items-center gap-2">
+          <button onclick="printReceipt()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1 shadow-sm">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            طباعة / تحميل PDF
+          </button>
+          <button onclick="closeReceiptModal()" class="text-slate-400 hover:text-slate-600 p-1">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamically Generated Receipt Content -->
+      <div id="receiptContainer">
+        <!-- Rendered by components.js -->
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 5. Printable Unit Statement Modal -->
+  <div id="unitStatementModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative max-h-[90vh] overflow-y-auto">
+      
+      <!-- Top Action Bar -->
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 no-print">
+        <h3 class="font-bold text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="file-text" class="w-5 h-5 text-emerald-600"></i>
+          معاينة كشف حساب الشقة الشامل (الخاص بالمالك)
+        </h3>
+        <div class="flex items-center gap-2">
+          <button onclick="window.print()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1 shadow-sm">
+            <i data-lucide="printer" class="w-4 h-4"></i>
+            طباعة كشف الحساب
+          </button>
+          <button onclick="closeUnitStatementModal()" class="text-slate-400 hover:text-slate-600 p-1">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Dynamically Generated Statement Content -->
+      <div id="unitStatementModalContainer">
+        <!-- Rendered by components.js -->
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 6. Add Expense Category Modal -->
+  <div id="addCategoryModal" class="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl relative">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2">
+          <i data-lucide="tag" class="w-4 h-4 text-emerald-600"></i>
+          إدارة فئات المصروفات
+        </h3>
+        <button onclick="closeAddCategoryModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="addCategoryForm" onsubmit="handleAddCategorySubmit(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم الفئة الجديدة *</label>
+          <input type="text" id="newCategoryNameInput" required placeholder="مثال: عزل السطح، صيانة الكاميرات..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:border-emerald-500">
+        </div>
+        <button type="submit" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition">
+          + إضافة الفئة الجديدة
+        </button>
+      </form>
+
+      <div class="mt-4 pt-3 border-t border-slate-100">
+        <span class="text-[11px] font-bold text-slate-600 block mb-2">الفئات الحالية المتاحة:</span>
+        <div id="categoryTagsContainer" class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+          <!-- Dynamic tags with delete icons populated by JS -->
+        </div>
+      </div>
+  <!-- 7. Clear Data & System Reset Modal -->
+  <div id="clearDataModal" class="modal-backdrop fixed inset-0 z-[99999] flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl relative border-2 border-rose-100">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-rose-100">
+        <h3 class="font-black text-rose-700 text-base flex items-center gap-2">
+          <i data-lucide="alert-triangle" class="w-6 h-6 text-rose-600"></i>
+          خيارات مسح وتصفير بيانات النظام
+        </h3>
+        <button onclick="closeClearDataModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 text-slate-700">
+        <p class="text-xs font-medium leading-relaxed bg-rose-50 p-3 rounded-xl border border-rose-200 text-rose-900">
+          ⚠️ <strong>تنبيه هـام جداً:</strong> عمليات المسح لا يمكن التراجع عنها. يرجى اختيار نوع المسح المطلوب بعناية:
+        </p>
+
+        <div class="space-y-3">
+          <!-- Option 1: Transactions Only -->
+          <label class="flex items-start gap-3 p-3.5 rounded-2xl border-2 border-slate-200 hover:border-amber-400 hover:bg-amber-50/50 cursor-pointer transition">
+            <input type="radio" name="clearModeSelect" value="transactions" checked class="mt-1 w-4 h-4 accent-amber-600">
+            <div>
+              <span class="block font-bold text-xs text-slate-900 mb-0.5">1. مسح جميع السجلات المالية والتحصيلات والمصروفات فقط</span>
+              <span class="block text-[11px] text-slate-500">يمسح جدول تحصيل الصيانة، المصروفات، وإيصالات السداد وتصفير الخزينة، مع <strong>الحفاظ</strong> على دليل الشقق والمستخدمين.</span>
+            </div>
+          </label>
+
+          <!-- Option 2: Full System Reset -->
+          <label class="flex items-start gap-3 p-3.5 rounded-2xl border-2 border-slate-200 hover:border-rose-500 hover:bg-rose-50/50 cursor-pointer transition">
+            <input type="radio" name="clearModeSelect" value="full_reset" class="mt-1 w-4 h-4 accent-rose-600">
+            <div>
+              <span class="block font-bold text-xs text-rose-700 mb-0.5">2. مسح وتصفير كافة بيانات التطبيق بالكامل (Full Clear / Reset)</span>
+              <span class="block text-[11px] text-slate-500">يمسح <strong>كل شيء</strong> في النظام (الشقق، التحصيلات، المصروفات، الإيصالات، المستخدمين الإضافيين) ويعيد التطبيق إلى حالة جديدة فارغة، مع الإبقاء على حساب المدير الرئيسي <code class="text-xs font-mono font-bold text-slate-800">admin</code>.</span>
+            </div>
+          </label>
+        </div>
+
+        <div class="pt-2">
+          <label class="block text-xs font-bold text-slate-700 mb-1">اكتب "تأكيد" أو "مسح" لتأكيد وتفعيل زر التنفيذ:</label>
+          <input type="text" id="clearConfirmInput" oninput="validateClearInput(this.value)" placeholder="اكتب مسح هنا..." class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold focus:outline-none focus:border-rose-500">
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeClearDataModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button id="executeClearDataBtn" onclick="executeClearDataSubmit()" class="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            تنفيذ المسح النهائي
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. Hikvision Camera Setup Modal -->
+  <div id="cameraModal" class="modal-backdrop fixed inset-0 z-[99999] flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl relative border border-slate-200">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-100">
+        <h3 class="font-black text-slate-800 text-base flex items-center gap-2">
+          <i data-lucide="video" class="w-5 h-5 text-indigo-600"></i>
+          إعداد كاميرا مراقبة Hikvision جديدة
+        </h3>
+        <button onclick="closeCameraModal()" class="text-slate-400 hover:text-slate-600 p-1">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="cameraForm" onsubmit="handleCameraSubmit(event)" class="space-y-4">
+        <input type="hidden" id="cameraIdInput">
+        
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">اسم/مسمى الكاميرا *</label>
+          <input type="text" id="cameraTitleInput" required placeholder="مثال: كاميرا المدخل الرئيسي، السطح، الجراج" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5 font-bold">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">الموقع / المكان</label>
+            <input type="text" id="cameraLocationInput" placeholder="المدخل الرئيسي / الدور الأرضي" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">نوع الكاميرا / البروتوكول</label>
+            <select id="cameraTypeSelect" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5 font-semibold">
+              <option value="hikvision_isapi">Hikvision ISAPI / NVR</option>
+              <option value="rtsp_hls">RTSP / HLS Stream Direct</option>
+              <option value="mjpeg">MJPEG Stream</option>
+              <option value="embed">Hik-Connect / Web Embed iFrame</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">رابط البث الحي (IP Stream / RTSP / HLS URL) *</label>
+          <input type="text" id="cameraStreamUrlInput" required placeholder="http://192.168.1.64:80/ISAPI/Streaming/channels/101/picture" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5 font-mono">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">اسم المستخدم (Hikvision Admin)</label>
+            <input type="text" id="cameraUserInput" value="admin" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5 font-mono">
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">كلمة المرور (Hikvision Password)</label>
+            <input type="password" id="cameraPassInput" placeholder="••••••••" class="w-full bg-slate-50 border border-slate-200 text-slate-800 text-xs rounded-xl px-3 py-2.5 font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label class="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer pt-1">
+            <input type="checkbox" id="cameraEnabledCheck" checked class="w-4 h-4 text-indigo-600 rounded">
+            <span>تفعيل البث الحي للكاميرا فوراً</span>
+          </label>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+          <button type="button" onclick="closeCameraModal()" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">إلغاء</button>
+          <button type="submit" class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            حفظ الكاميرا
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 8. Generic Delete Confirmation Modal -->
+  <div id="confirmActionModal" onclick="if(event.target===this) closeConfirmModal()" class="modal-backdrop fixed inset-0 z-[99999] flex items-center justify-center p-4 hidden">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl relative border border-slate-200 text-center">
+      <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto mb-3 shadow-inner">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <h4 id="confirmModalTitle" class="font-black text-slate-800 text-base mb-1">تأكيد عملية الحذف</h4>
+      <p id="confirmModalDesc" class="text-xs text-slate-500 mb-5">هل أنت تأكد من متابعة الحذف؟ لا يمكن التراجع بعد التأكيد.</p>
+      <div class="flex justify-center gap-2">
+        <button type="button" onclick="closeConfirmModal()" class="w-1/2 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition">إلغاء</button>
+        <button id="confirmModalSubmitBtn" type="button" class="w-1/2 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-md transition flex items-center justify-center gap-1">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+          تأكيد الحذف
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="bg-white border-t border-slate-200 mt-auto py-4 text-center text-xs text-slate-500 font-semibold no-print">
+    <div class="max-w-7xl mx-auto px-4">
+      <p>© 2026 نظام إدارة مصاريف وصيانة العمارة - Developed by Atito</p>
+    </div>
+  </footer>
+
+  <!-- Application Scripts -->
+  <script src="/js/components.js?v=1.0.3"></script>
+  <script src="/js/app.js?v=1.0.3"></script>
+</body>
+</html>
