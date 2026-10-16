@@ -2,7 +2,7 @@
   "buildingInfo": {
     "name": "عمارة الياسمين (242)",
     "address": "الكيان سيتي، القاهرة",
-    "totalUnits": 23,
+    "totalUnits": 19,
     "treasuryInitial": 10000,
     "boardTitle": "اتحاد الملاك",
     "treasurerName": "عقيد محمد توفيق"
@@ -36,50 +36,6 @@
   ],
   "paymentSubmissions": [],
   "apartments": [
-    {
-      "id": "apt-102",
-      "unitNumber": "102",
-      "floor": 1,
-      "ownerName": "مهندس شريف سعيد",
-      "phone": "01065144838",
-      "tenantName": "",
-      "tenantPhone": "",
-      "monthlyFee": 500,
-      "notes": ""
-    },
-    {
-      "id": "apt-103",
-      "unitNumber": "103",
-      "floor": 1,
-      "ownerName": "دكتور طارق عبد العزيز",
-      "phone": "01087742978",
-      "tenantName": "ساكن مؤجر",
-      "tenantPhone": "01164902381",
-      "monthlyFee": 500,
-      "notes": ""
-    },
-    {
-      "id": "apt-104",
-      "unitNumber": "104",
-      "floor": 1,
-      "ownerName": "استاذ عادل سليمان",
-      "phone": "01068831689",
-      "tenantName": "",
-      "tenantPhone": "",
-      "monthlyFee": 500,
-      "notes": ""
-    },
-    {
-      "id": "apt-201",
-      "unitNumber": "201",
-      "floor": 2,
-      "ownerName": "دكتورة منى إبراهيم",
-      "phone": "01036902894",
-      "tenantName": "",
-      "tenantPhone": "",
-      "monthlyFee": 500,
-      "notes": ""
-    },
     {
       "id": "apt-202",
       "unitNumber": "202",

@@ -1067,6 +1067,23 @@ async function markUnpaid(id) {
   }
 }
 
+async function deleteUser(id) {
+  if (!window.confirm('هل أنت تأكد من حذف هذا المستخدم؟')) return;
+  try {
+    const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      Toast.show('تم حذف المستخدم بنجاح', 'info');
+      await refreshAllData();
+      renderUsersTable();
+    } else {
+      const err = await res.json();
+      Toast.show(err.error || 'تعذر حذف المستخدم', 'error');
+    }
+  } catch (err) {
+    Toast.show('حدث خطأ أثناء الاتصال بالسيرفر', 'error');
+  }
+}
+
 async function deleteCollection(id) {
   if (!window.confirm('هل أنت تأكد من حذف سجل التحصيل هذا نهائياً؟')) return;
   try {
@@ -1887,6 +1904,7 @@ window.closeExpenseModal = closeExpenseModal;
 window.openUserModal = openUserModal;
 window.closeUserModal = closeUserModal;
 window.confirmClearData = confirmClearData;
+window.deleteUser = deleteUser;
 window.deleteApartment = deleteApartment;
 window.deleteExpense = deleteExpense;
 window.deleteCollection = deleteCollection;
