@@ -6,3 +6,7 @@ node_modules/
 *.log
 npm-debug.log*
 coverage/
+/public/uploads/*
+/data/database.pre-*.json
+/data/database_test.json
+/server_test.js
