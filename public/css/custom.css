@@ -77,6 +77,33 @@ body {
   transition: opacity 0.25s ease-in-out;
 }
 
+/* Keep the tall expense form inside the viewport and scroll its contents. */
+#expenseModal {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.expense-modal-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  min-height: 0;
+}
+
+.expense-modal-panel > .flex {
+  flex: 0 0 auto;
+}
+
+.expense-modal-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-inline-end: 0.25rem;
+}
+
 /* Table Hover Effects */
 .table-row-hover {
   transition: all 0.15s ease-in-out;
@@ -545,3 +572,9 @@ select:not(#monthSelector) option:checked {
 }
 
 
+
+/* ── Submissions History Timeline Animation ─── */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0);    }
+}

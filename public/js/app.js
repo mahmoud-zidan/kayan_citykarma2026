@@ -9,15 +9,19 @@ const AppState = {
   apartments: [],
   collections: [],
   expenses: [],
+  levyPlans: [],
   users: [],
   cameras: [],
   cameraGridMode: '2x2',
   stats: {},
   filterStatus: 'الكل',
+  collectionType: 'monthly',
   searchQuery: '',
   expenseCategoryFilter: 'الكل',
   expenseStatusFilter: 'الكل'
 };
+
+const DEFAULT_MONTHLY_FEE = 100;
 
 // --- DOM ELEMENTS ---
 const elements = {
@@ -51,6 +55,7 @@ const elements = {
 
   // Filters
   collectionStatusFilter: document.getElementById('collectionStatusFilter'),
+  collectionTypeFilter: document.getElementById('collectionTypeFilter'),
   collectionSearchInput: document.getElementById('collectionSearchInput'),
   expenseCategoryFilter: document.getElementById('expenseCategoryFilter'),
   expenseStatusFilter: document.getElementById('expenseStatusFilter'),
@@ -90,7 +95,7 @@ function fillExistingApartmentData(unitNumber, mapping) {
   if (mapping.phone) mapping.phone.value = apt.phone || '';
   if (mapping.tenantName) mapping.tenantName.value = apt.tenantName || '';
   if (mapping.tenantPhone) mapping.tenantPhone.value = apt.tenantPhone || '';
-  if (mapping.monthlyFee) mapping.monthlyFee.value = apt.monthlyFee || 500;
+  if (mapping.monthlyFee) mapping.monthlyFee.value = apt.monthlyFee || DEFAULT_MONTHLY_FEE;
   if (mapping.notes) mapping.notes.value = apt.notes || '';
 }
 
@@ -237,6 +242,50 @@ function selectLevyApt(aptId) {
   if (dropdown) dropdown.classList.add('hidden');
 }
 
+function toggleLevyFields(enabled) {
+  document.getElementById('levyOptionsContainer')?.classList.toggle('hidden', !enabled);
+  if (enabled) {
+    renderLevyUnitCheckboxes();
+    recalculateLevyBreakdown();
+  }
+}
+
+function renderLevyUnitCheckboxes() {
+  const grid = document.getElementById('unitCheckboxesGrid');
+  if (!grid) return;
+  const selected = new Set(Array.from(grid.querySelectorAll('input[type="checkbox"]:checked')).map(input => input.value));
+  const hadItems = grid.querySelectorAll('input[type="checkbox"]').length > 0;
+  grid.innerHTML = (AppState.apartments || []).map(apt => {
+    const unit = String(apt.unitNumber);
+    const checked = hadItems ? selected.has(unit) : true;
+    const occupant = apt.tenantName ? `مستأجر: ${apt.tenantName}` : (apt.ownerName || '');
+    return `<label class="flex items-center gap-2 p-2 rounded-lg border border-slate-200 cursor-pointer hover:border-emerald-300">
+      <input type="checkbox" name="selectedUnits" value="${Formatter.escapeHtml(unit)}" ${checked ? 'checked' : ''} onchange="recalculateLevyBreakdown()" class="w-3.5 h-3.5 rounded text-emerald-600">
+      <span class="min-w-0"><span class="font-bold">شقة ${Formatter.escapeHtml(unit)}</span><span class="block text-[10px] text-slate-500 truncate">${Formatter.escapeHtml(occupant)}</span></span>
+    </label>`;
+  }).join('');
+  recalculateLevyBreakdown();
+}
+
+function selectPresetUnits(preset) {
+  const boxes = Array.from(document.querySelectorAll('#unitCheckboxesGrid input[type="checkbox"]'));
+  boxes.forEach(box => {
+    const apt = (AppState.apartments || []).find(item => String(item.unitNumber) === box.value);
+    box.checked = preset === 'all' || (preset === 'occupied' && Boolean(apt?.tenantName));
+  });
+  recalculateLevyBreakdown();
+}
+
+function recalculateLevyBreakdown() {
+  const selected = Array.from(document.querySelectorAll('#unitCheckboxesGrid input[type="checkbox"]:checked'));
+  const amountInput = document.getElementById('levyAmountInput');
+  const amount = Number(amountInput?.value) || 0;
+  const count = document.getElementById('selectedUnitsCountBadge');
+  const breakdown = document.getElementById('levyCalcBreakdownBadge');
+  if (count) count.textContent = `${selected.length} شقة محددة`;
+  if (breakdown) breakdown.textContent = `الحصة: ${amount || 0} ج.م / شقة${amount ? ` · الإجمالي: ${amount * selected.length} ج.م` : ''}`;
+}
+
 // Close dropdowns on outside click
 document.addEventListener('click', (e) => {
   if (!e.target.closest('#payAptSearchWrapper')) {
@@ -261,9 +310,9 @@ function handleAptUnitSearch(query) {
   const q = (query || '').trim().toLowerCase();
   const results = q
     ? (AppState.apartments || []).filter(apt =>
-        String(apt.unitNumber || '').includes(q) ||
-        (apt.ownerName || '').toLowerCase().includes(q)
-      )
+      String(apt.unitNumber || '').includes(q) ||
+      (apt.ownerName || '').toLowerCase().includes(q)
+    )
     : (AppState.apartments || []);
 
   if (!results.length) {
@@ -297,23 +346,23 @@ function selectAptUnit(aptId) {
   if (idInput) idInput.value = apt.id;
 
   // Fill all form fields
-  const unitInput   = document.getElementById('aptUnitInput');
-  const floorInput  = document.getElementById('aptFloorInput');
-  const ownerInput  = document.getElementById('aptOwnerInput');
-  const phoneInput  = document.getElementById('aptPhoneInput');
-  const tenantName  = document.getElementById('aptTenantNameInput');
+  const unitInput = document.getElementById('aptUnitInput');
+  const floorInput = document.getElementById('aptFloorInput');
+  const ownerInput = document.getElementById('aptOwnerInput');
+  const phoneInput = document.getElementById('aptPhoneInput');
+  const tenantName = document.getElementById('aptTenantNameInput');
   const tenantPhone = document.getElementById('aptTenantPhoneInput');
-  const feeInput    = document.getElementById('aptFeeInput');
-  const notesInput  = document.getElementById('aptNotesInput');
+  const feeInput = document.getElementById('aptFeeInput');
+  const notesInput = document.getElementById('aptNotesInput');
 
-  if (unitInput)   unitInput.value   = apt.unitNumber || '';
-  if (floorInput)  floorInput.value  = apt.floor || 1;
-  if (ownerInput)  ownerInput.value  = apt.ownerName || '';
-  if (phoneInput)  phoneInput.value  = apt.phone || '';
-  if (tenantName)  tenantName.value  = apt.tenantName || '';
+  if (unitInput) unitInput.value = apt.unitNumber || '';
+  if (floorInput) floorInput.value = apt.floor || 1;
+  if (ownerInput) ownerInput.value = apt.ownerName || '';
+  if (phoneInput) phoneInput.value = apt.phone || '';
+  if (tenantName) tenantName.value = apt.tenantName || '';
   if (tenantPhone) tenantPhone.value = apt.tenantPhone || '';
-  if (feeInput)    feeInput.value    = apt.monthlyFee || 500;
-  if (notesInput)  notesInput.value  = apt.notes || '';
+  if (feeInput) feeInput.value = apt.monthlyFee || DEFAULT_MONTHLY_FEE;
+  if (notesInput) notesInput.value = apt.notes || '';
 
   // Close dropdown
   const dropdown = document.getElementById('aptUnitDropdown');
@@ -399,6 +448,12 @@ function setupEventListeners() {
       renderCollectionsTable();
     });
   }
+  if (elements.collectionTypeFilter) {
+    elements.collectionTypeFilter.addEventListener('change', async (e) => {
+      AppState.collectionType = e.target.value;
+      await refreshAllData();
+    });
+  }
 
   if (elements.collectionSearchInput) {
     elements.collectionSearchInput.addEventListener('input', (e) => {
@@ -445,6 +500,12 @@ function setupEventListeners() {
   if (residentPaymentForm) {
     residentPaymentForm.addEventListener('submit', handleResidentPaymentSubmit);
   }
+  document.getElementById('resMonthSelect')?.addEventListener('change', () => {
+    const amountInput = document.getElementById('resAmountInput');
+    if (amountInput) amountInput.value = '';
+    updateResidentPaymentTargets();
+  });
+  document.getElementById('resAmountInput')?.addEventListener('input', updateResidentPaymentAmount);
 
   // Reject Form Submit
   const rejectForm = document.getElementById('rejectForm');
@@ -721,7 +782,7 @@ function triggerApartmentImport() {
 
 function exportApartmentTemplateCSV() {
   const headers = ['unitNumber', 'floor', 'ownerName', 'phone', 'tenantName', 'tenantPhone', 'monthlyFee', 'notes'];
-  const sampleRow = ['101', '1', 'اسم المالك', '0500000000', 'اسم المستأجر', '0500000001', '500', 'ملاحظات'];
+  const sampleRow = ['101', '1', 'اسم المالك', '0500000000', 'اسم المستأجر', '0500000001', '100', 'ملاحظات'];
   const rows = [headers, sampleRow];
   const csv = rows.map(row => row.map(val => `"${String(val ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
@@ -818,7 +879,7 @@ function mapApartmentImportRow(row) {
   const ownerName = item.ownerName || item.owner || '';
   if (!unitNumber || !ownerName) return null;
 
-  const monthlyFeeValue = Number(String(item.monthlyFee || 500).replace(/[^\d.]/g, '')) || 500;
+  const monthlyFeeValue = Number(String(item.monthlyFee || DEFAULT_MONTHLY_FEE).replace(/[^\d.]/g, '')) || DEFAULT_MONTHLY_FEE;
 
   return {
     unitNumber: String(unitNumber),
@@ -877,7 +938,7 @@ async function importApartmentSheet(file) {
         phone: String(row.phone || ''),
         tenantName: String(row.tenantName || ''),
         tenantPhone: String(row.tenantPhone || ''),
-        monthlyFee: Number(String(row.monthlyFee || 500).replace(/[^\d.]/g, '')) || 500,
+        monthlyFee: Number(String(row.monthlyFee || DEFAULT_MONTHLY_FEE).replace(/[^\d.]/g, '')) || DEFAULT_MONTHLY_FEE,
         notes: String(row.notes || '')
       };
     }).filter(Boolean);
@@ -916,15 +977,19 @@ async function refreshAllData() {
     const statsData = await statsRes.json();
     AppState.stats = statsData.stats || {};
 
-    const colRes = await fetch(`/api/collections?month=${AppState.selectedMonth}`);
+    const colRes = await fetch(`/api/collections?month=${AppState.selectedMonth}&type=${AppState.collectionType}`);
     const colData = await colRes.json();
     AppState.collections = colData.collections || [];
 
     const expRes = await fetch(`/api/expenses`);
     AppState.expenses = await expRes.json();
 
+    const plansRes = await fetch('/api/levy-plans');
+    AppState.levyPlans = plansRes.ok ? await plansRes.json() : [];
+
     const aptRes = await fetch(`/api/apartments`);
     AppState.apartments = await aptRes.json();
+    renderLevyUnitCheckboxes();
 
     try {
       const camRes = await fetch(`/api/cameras`);
@@ -944,6 +1009,7 @@ async function refreshAllData() {
     renderCollectionsTable();
     renderCollectorPendingQueue();
     renderExpensesTable();
+    renderOwnerLevyPlans();
     renderApartmentsTable();
     renderDashboardCharts();
     loadExpenseCategories(); // Populate category select & filter from API
@@ -1028,7 +1094,10 @@ function renderCollectionsTable() {
         <span class="font-medium text-slate-800 block mb-0.5">${item.ownerName}</span>
         ${phone ? `<div>${Formatter.phoneCallLink(phone)}</div>` : ''}
       </td>
-      <td class="px-4 py-3 font-semibold text-slate-700">${Formatter.currency(item.amount)}</td>
+      <td class="px-4 py-3 font-semibold text-slate-700">
+        ${Formatter.currency(item.amount)}
+        ${item.isSpecialLevy ? `<span class="block text-[10px] text-indigo-600">${Formatter.escapeHtml(item.levyTitle || 'التزام صيانة')}</span>` : ''}
+      </td>
       <td class="px-4 py-3">
         <span class="px-3 py-1 rounded-full text-xs font-bold ${isPaid ? 'badge-paid' : 'badge-pending'}">
           ${item.status}
@@ -1147,6 +1216,24 @@ function renderExpensesTable() {
   if (window.lucide) lucide.createIcons();
 }
 
+function renderOwnerLevyPlans() {
+  const panel = document.getElementById('ownerLevyPlansPanel');
+  if (!panel) return;
+  const activePlans = (AppState.levyPlans || []).filter(plan => plan.active !== false);
+  const title = '\u0627\u0644\u062a\u0632\u0627\u0645\u0627\u062a \u0627\u0644\u0645\u0644\u0627\u0643 \u0627\u0644\u062f\u0648\u0631\u064a\u0629';
+  const help = '\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062a\u0632\u0627\u0645\u0627\u062a \u0641\u0642\u0637. \u0644\u0627 \u062a\u064f\u0633\u062c\u0651\u0644 \u0645\u0635\u0631\u0648\u0641\u0627\u064b \u0648\u0644\u0627 \u062a\u062e\u0635\u0645 \u0645\u0646 \u0627\u0644\u062e\u0632\u0646\u0629 \u062d\u062a\u0649 \u064a\u064f\u0639\u062a\u0645\u062f \u0627\u0644\u062f\u0641\u0639.';
+  panel.innerHTML = `<div class="p-4 border-b border-slate-100"><h3 class="font-bold text-slate-800">${title}</h3><p class="text-xs text-slate-500 mt-1">${help}</p></div>` +
+    (activePlans.length ? `<div class="overflow-x-auto"><table class="w-full text-right text-sm"><thead class="bg-slate-50 text-slate-600"><tr><th class="p-3">\u0628\u064a\u0627\u0646 \u0627\u0644\u0627\u0644\u062a\u0632\u0627\u0645</th><th class="p-3">\u0646\u0635\u064a\u0628 \u0627\u0644\u0634\u0642\u0629</th><th class="p-3">\u0627\u0644\u0634\u0642\u0642</th><th class="p-3">\u0628\u062f\u0627\u064a\u0629 \u0627\u0644\u062a\u0643\u0631\u0627\u0631</th><th class="p-3">\u0627\u0644\u0625\u062c\u0631\u0627\u0621</th></tr></thead><tbody>${activePlans.map(plan => `<tr class="border-t border-slate-100"><td class="p-3 font-semibold">${Formatter.escapeHtml(plan.title)}</td><td class="p-3">${Formatter.currency(plan.amountPerUnit)}</td><td class="p-3">${(plan.unitNumbers || []).length}</td><td class="p-3">${Formatter.escapeHtml(plan.startMonth || '')}</td><td class="p-3"><button onclick="deactivateLevyPlan('${Formatter.escapeHtml(plan.id)}')" class="text-rose-600 hover:text-rose-800 font-bold">\u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u062a\u0643\u0631\u0627\u0631</button></td></tr>`).join('')}</tbody></table></div>` : `<p class="p-5 text-sm text-slate-400">\u0644\u0627 \u062a\u0648\u062c\u062f \u0627\u0644\u062a\u0632\u0627\u0645\u0627\u062a \u062f\u0648\u0631\u064a\u0629 \u0646\u0634\u0637\u0629.</p>`);
+}
+
+async function deactivateLevyPlan(id) {
+  if (!confirm('\u0633\u064a\u062a\u0648\u0642\u0641 \u0625\u0646\u0634\u0627\u0621 \u0627\u0644\u0627\u0644\u062a\u0632\u0627\u0645\u0627\u062a \u0627\u0644\u0634\u0647\u0631\u064a\u0629 \u0627\u0644\u062c\u062f\u064a\u062f\u0629\u060c \u0645\u0639 \u0628\u0642\u0627\u0621 \u0627\u0644\u0645\u062f\u064a\u0648\u0646\u064a\u0627\u062a \u0627\u0644\u0633\u0627\u0628\u0642\u0629. \u0645\u062a\u0623\u0643\u062f\u061f')) return;
+  const res = await fetch(`/api/levy-plans/${encodeURIComponent(id)}/deactivate`, { method: 'POST' });
+  if (!res.ok) return Toast.show('\u062a\u0639\u0630\u0631 \u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u0627\u0644\u062a\u0632\u0627\u0645', 'error');
+  Toast.show('\u062a\u0645 \u0625\u064a\u0642\u0627\u0641 \u0627\u0644\u062a\u0643\u0631\u0627\u0631', 'success');
+  await refreshAllData();
+}
+
 function renderApartmentsTable() {
   if (!elements.apartmentsTableBody) return;
   elements.apartmentsTableBody.innerHTML = '';
@@ -1261,7 +1348,9 @@ async function renderReportsView() {
   }
 
   const currentMonthCollections = AppState.collections.filter(c => c.monthYear === AppState.selectedMonth);
+  const currentMonthDueUnitCount = new Set(currentMonthCollections.map(c => String(c.unitNumber)).filter(Boolean)).size;
   const currentMonthExpenses = AppState.expenses.filter(e => e.date && e.date.startsWith(AppState.selectedMonth));
+  const agedOverdueUnits = AppState.stats.overOneMonthOverdueApartments || [];
 
   const aptOptions = AppState.apartments
     .sort((a, b) => Number(a.unitNumber) - Number(b.unitNumber))
@@ -1279,7 +1368,7 @@ async function renderReportsView() {
           <div class="space-y-3 text-sm">
             <div class="flex justify-between py-2 border-b border-slate-100">
               <span class="text-slate-600">إجمالي الوحدات المستحقة:</span>
-              <span class="font-bold text-slate-800">${currentMonthCollections.length} شقق</span>
+              <span class="font-bold text-slate-800">${currentMonthDueUnitCount} شقة</span>
             </div>
             <div class="flex justify-between py-2 border-b border-slate-100">
               <span class="text-slate-600">عدد الشقق المسددة:</span>
@@ -1324,6 +1413,34 @@ async function renderReportsView() {
             طباعة التقرير الشامل للعمارة
           </button>
         </div>
+      </div>
+
+      <div class="glass-card p-6 rounded-2xl border border-amber-200">
+        <div class="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-slate-100">
+          <div>
+            <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+              <i data-lucide="calendar-clock" class="w-5 h-5 text-amber-600"></i>
+              الشقق التي تجاوزت مديونيتها شهرًا
+            </h3>
+            <p class="text-xs text-slate-500 mt-1">كل شقة تظهر مرة واحدة، حتى لو كان عليها أكثر من قسط متأخر.</p>
+          </div>
+          <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-1 text-xs font-black">${agedOverdueUnits.length} من ${AppState.stats.totalUnits || AppState.apartments.length} شقة</span>
+        </div>
+        ${agedOverdueUnits.length ? `
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="text-xs text-slate-500 bg-slate-50">
+                <tr><th class="p-3 text-right">الشقة</th><th class="p-3 text-right">المالك</th><th class="p-3 text-right">عدد الأقساط المتأخرة</th><th class="p-3 text-right">أقدم استحقاق</th></tr>
+              </thead>
+              <tbody>${agedOverdueUnits.map(unit => `
+                <tr class="border-t border-slate-100">
+                  <td class="p-3 font-bold">${Formatter.escapeHtml(unit.unitNumber)}</td>
+                  <td class="p-3">${Formatter.escapeHtml(unit.ownerName || '—')}</td>
+                  <td class="p-3 text-amber-700 font-bold">${unit.overdueItemsCount}</td>
+                  <td class="p-3">${Formatter.escapeHtml(unit.oldestDueDate)}</td>
+                </tr>`).join('')}</tbody>
+            </table>
+          </div>` : '<p class="text-center text-sm text-slate-400 py-5">لا توجد شقق عليها مديونية أقدم من شهر.</p>'}
       </div>
 
       <div class="glass-card p-6 rounded-2xl border border-slate-200">
@@ -1400,6 +1517,11 @@ async function loadBuildingSettings() {
       if (document.getElementById('settingTotalUnits')) document.getElementById('settingTotalUnits').value = info.totalUnits || 24;
       if (document.getElementById('settingTreasuryInitial')) document.getElementById('settingTreasuryInitial').value = info.treasuryInitial || 10000;
       if (document.getElementById('settingBuildingAddress')) document.getElementById('settingBuildingAddress').value = info.address || 'الكيان سيتي، القاهرة';
+      if (document.getElementById('settingMaintenanceStartMonth')) document.getElementById('settingMaintenanceStartMonth').value = info.maintenanceStartMonth || '';
+      updateMaintenanceStartBadge(info.maintenanceStartMonth);
+
+      // Cache globally so other functions can read it
+      AppState.buildingInfo = info;
 
       updateSidebarBuildingInfo(info);
     }
@@ -1422,14 +1544,19 @@ function updateSidebarBuildingInfo(info) {
 
 async function renderCollectorPendingQueue() {
   const container = document.getElementById('collectorQueueTab') || document.getElementById('collectorPendingQueue');
-  if (!container) return;
 
   try {
     const res = await fetch('/api/collector/pending-submissions');
     if (!res.ok) return;
     const submissions = await res.json();
+    const reviewableSubmissions = submissions.filter(sub => sub.reviewableByCollector);
 
-    if (submissions.length === 0) {
+    // Also update the collections-tab pending table
+    await renderPendingSubmissionsTable(reviewableSubmissions);
+
+    if (!container) return;
+
+    if (reviewableSubmissions.length === 0) {
       container.innerHTML = `
         <div class="glass-card p-12 text-center rounded-2xl border border-slate-200">
           <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3">
@@ -1447,20 +1574,22 @@ async function renderCollectorPendingQueue() {
       <div class="glass-card p-6 rounded-2xl border border-slate-200">
         <h3 class="text-base font-bold text-slate-800 mb-1 flex items-center gap-2">
           <i data-lucide="inbox" class="w-5 h-5 text-indigo-600"></i>
-          إشعارات السداد السكنية قيد التدقيق والاعتماد (${submissions.length})
+          إشعارات السداد السكنية قيد التدقيق والاعتماد (${reviewableSubmissions.length})
         </h3>
         <p class="text-xs text-slate-500 mb-6">قم بمراجعة التحويلات المرفوعة من السكان ثم اضغط قبول لإصدار الإيصال وتحديث المالية تلقائياً</p>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-          ${submissions.map(sub => `
+          ${reviewableSubmissions.map(sub => {
+            const approvedButUnpaid = sub.requiresReversal;
+            return `
             <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
               <div class="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div>
                   <h4 class="text-sm font-extrabold text-slate-800">شقة ${sub.unitNumber} - ${sub.ownerName}</h4>
                   <p class="text-xs text-slate-400 mt-0.5">تاريخ الإرسال: ${sub.submittedAt || 'اليوم'}</p>
                 </div>
-                <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-50 text-amber-600 border border-amber-200">
-                  ${sub.isSpecialLevy ? (sub.levyTitle || 'التزام خاص') : `شهر ${Formatter.monthYearArabic(sub.monthYear)}`}
+                <span class="px-3 py-1 rounded-full text-xs font-extrabold ${approvedButUnpaid ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-amber-50 text-amber-600 border border-amber-200'}">
+                  ${approvedButUnpaid ? 'إيصال معتمد والالتزام معلق' : (sub.collectionTitle || (sub.isSpecialLevy ? (sub.levyTitle || 'التزام خاص') : `اشتراك الصيانة - ${Formatter.monthYearArabic(sub.monthYear)}`))}
                 </span>
               </div>
 
@@ -1476,15 +1605,16 @@ async function renderCollectorPendingQueue() {
               </div>
 
               <div class="flex items-center gap-2 pt-2">
-                <button onclick="approveSubmission('${sub.id}')" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm">
+                ${approvedButUnpaid ? '' : `<button onclick="approveSubmission('${sub.id}')" class="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm">
                   <i data-lucide="check-circle" class="w-4 h-4"></i> قبول واعتماد الإيصال
-                </button>
-                <button onclick="openRejectModal('${sub.id}')" class="px-3 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs rounded-xl transition flex items-center gap-1">
-                  <i data-lucide="x-circle" class="w-4 h-4"></i> رفض
+                </button>`}
+                <button onclick="openRejectModal('${sub.id}')" class="${approvedButUnpaid ? 'flex-1' : 'px-3'} py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs rounded-xl transition flex items-center gap-1">
+                  <i data-lucide="x-circle" class="w-4 h-4"></i> ${approvedButUnpaid ? 'إلغاء الاعتماد وإعادة الشهر معلقًا' : 'رفض'}
                 </button>
               </div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
     `;
@@ -1493,6 +1623,113 @@ async function renderCollectorPendingQueue() {
     console.error('Error rendering collector pending queue:', err);
   }
 }
+
+// ── Render the "pending submissions" table in the Collections tab ──
+async function renderPendingSubmissionsTable(submissions) {
+  const tbody = document.getElementById('pendingSubmissionsTableBody');
+  const badge = document.getElementById('pendingSubmissionsBadge');
+  const section = document.getElementById('pendingSubmissionsSection');
+
+  // Fetch if not already passed
+  if (!submissions) {
+    try {
+      const res = await fetch('/api/collector/pending-submissions');
+      if (!res.ok) return;
+      submissions = await res.json();
+    } catch (e) { return; }
+  }
+
+  // Filter to show only pending/قيد المراجعة items
+  const pending = submissions.filter(s => s.reviewableByCollector);
+
+  // Update badge
+  if (badge) badge.textContent = `${pending.length} طلبات`;
+
+  // Show/hide section
+  if (section) section.classList.toggle('hidden', pending.length === 0);
+
+  if (!tbody) return;
+
+  if (pending.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="text-center py-8 text-slate-400 text-xs">
+          <i data-lucide="check-check" class="w-6 h-6 mx-auto mb-2 opacity-50"></i>
+          لا توجد طلبات سداد معلقة — كل الطلبات تمت مراجعتها
+        </td>
+      </tr>`;
+    if (window.lucide) lucide.createIcons();
+    return;
+  }
+
+  tbody.innerHTML = pending.map(sub => {
+    const approvedButUnpaid = sub.requiresReversal;
+    // proofImageUrl can be a local /uploads/... path or an external https URL
+    const proofUrl = sub.proofImageUrl || null;
+    const isExternal = proofUrl && (proofUrl.startsWith('http://') || proofUrl.startsWith('https://'));
+
+    return `
+      <tr class="hover:bg-emerald-50/40 transition">
+        <td class="px-4 py-3">
+          <span class="font-black text-slate-800">شقة (${sub.unitNumber})</span>
+          <span class="block text-[11px] text-slate-500">${sub.ownerName || ''}</span>
+          ${sub.phone ? `<span class="block text-[10px] text-emerald-600">📞 ${sub.phone}</span>` : ''}
+        </td>
+        <td class="px-4 py-3 text-xs font-semibold text-slate-700">
+          ${sub.collectionTitle || (sub.isSpecialLevy ? (sub.levyTitle || 'التزام خاص') : `اشتراك الصيانة - ${Formatter.monthYearArabic(sub.monthYear)}`)}
+        </td>
+        <td class="px-4 py-3">
+          <span class="font-black text-indigo-600">${Formatter.currency(sub.amount)}</span>
+          <span class="block text-[11px] text-slate-400">${sub.paymentMethod || ''}</span>
+        </td>
+        <td class="px-4 py-3">
+          ${proofUrl
+        ? `<div class="flex flex-col items-center gap-2">
+                <!-- Thumbnail (click → lightbox) -->
+                <div class="relative group cursor-pointer"
+                  onclick="openProofImageLightbox('${proofUrl}', 'شقة ${sub.unitNumber} — إيصال التحويل', '${Formatter.monthYearArabic(sub.monthYear)} • ${sub.ownerName || ''}')"
+                >
+                  <img src="${proofUrl}" alt="إيصال"
+                    class="w-[72px] h-[72px] object-cover rounded-2xl border-2 border-slate-200 shadow-md group-hover:border-emerald-400 group-hover:shadow-emerald-100 transition-all duration-200"
+                    onerror="this.closest('.relative').innerHTML='<div class=\'w-[72px] h-[72px] rounded-2xl bg-rose-50 border border-rose-200 flex flex-col items-center justify-center gap-1\'><svg xmlns=\'http://www.w3.org/2000/svg\' width=\'18\' height=\'18\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'#f43f5e\' stroke-width=\'2\'><circle cx=\'12\' cy=\'12\' r=\'10\'/><line x1=\'12\' y1=\'8\' x2=\'12\' y2=\'12\'/><line x1=\'12\' y1=\'16\' x2=\'12.01\' y2=\'16\'/></svg><span class=\'text-[9px] text-rose-400 font-bold\'>غير متاح</span></div>'"
+                  />
+                  <!-- hover overlay -->
+                  <div class="absolute inset-0 rounded-2xl bg-black/0 group-hover:bg-black/30 transition-all duration-200 flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"
+                      class="opacity-0 group-hover:opacity-100 transition-opacity drop-shadow">
+                      <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                      <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+                    </svg>
+                  </div>
+                </div>
+                <span class="text-[10px] font-semibold text-slate-400">عرض</span>
+              </div>`
+        : `<div class="w-[72px] h-[72px] rounded-2xl bg-slate-100 border border-slate-200 flex flex-col items-center justify-center gap-1">
+                <i data-lucide="image-off" class="w-5 h-5 text-slate-300"></i>
+                <span class="text-[9px] text-slate-400">لا صورة</span>
+               </div>`}
+        </td>
+
+        <td class="px-4 py-3 text-xs text-slate-500">${sub.submittedAt ? sub.submittedAt.slice(0, 10) : '—'}</td>
+        <td class="px-4 py-3 text-left">
+          <div class="flex items-center gap-1.5 justify-end">
+            ${approvedButUnpaid ? '' : `<button onclick="approveSubmission('${sub.id}')"
+              class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-xl transition flex items-center gap-1 shadow-sm">
+              <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> موافقة
+            </button>`}
+            <button onclick="openRejectModal('${sub.id}')"
+              class="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold rounded-xl transition border border-rose-200 flex items-center gap-1">
+              <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> ${approvedButUnpaid ? 'إلغاء الاعتماد' : 'رفض'}
+            </button>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+
+  if (window.lucide) lucide.createIcons();
+}
+
+
 
 function renderUsersTable() {
   if (!elements.usersTableBody) return;
@@ -1553,7 +1790,10 @@ async function renderResidentPortal() {
   const residentMonthSelect = document.getElementById('resMonthSelect');
   const unitInput = document.getElementById('resUnitNumberInput');
   const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-  const unitNum = AppState.currentUser ? (AppState.currentUser.unitNumber || '101') : '101';
+
+  // Get unit number from current user (no hardcoded fallback)
+  const user = AppState.currentUser;
+  const unitNum = user ? (user.unitNumber || '') : '';
 
   if (residentMonthSelect) {
     if (residentMonthSelect.options.length === 0) {
@@ -1563,23 +1803,507 @@ async function renderResidentPortal() {
     if (!residentMonthSelect.value) residentMonthSelect.value = currentMonth;
   }
 
-  if (unitInput) {
-    unitInput.value = unitNum;
+  if (unitInput) unitInput.value = unitNum;
+
+  // ── Update the header banner with real apartment data ──
+  const headerTitle = document.getElementById('resUnitOwnerName');
+  const headerFee = document.getElementById('resUnitMonthlyFee');
+
+  if (unitNum && AppState.apartments && AppState.apartments.length) {
+    // Find apartment by unit number
+    const apt = AppState.apartments.find(a => String(a.unitNumber) === String(unitNum));
+    if (apt) {
+      const displayName = apt.ownerName || user.fullName || user.username || '';
+      if (headerTitle) headerTitle.textContent = `شقة (${apt.unitNumber}) — ${displayName}`;
+      if (headerFee) headerFee.textContent = `${apt.monthlyFee || 0} ج.م`;
+    } else {
+      // Apartment not registered yet – show user name only
+      if (headerTitle) headerTitle.textContent = user.fullName || user.username || 'مستخدم غير معرّف';
+      if (headerFee) headerFee.textContent = '— ج.م';
+    }
+  } else if (user) {
+    // Resident has no unit number set
+    if (headerTitle) headerTitle.textContent = user.fullName || user.username || '';
+    if (headerFee) headerFee.textContent = '— ج.م';
   }
 
-  const container = document.getElementById('residentPortalTab');
+  // ── Fetch resident dashboard data ──
+  const container = document.getElementById('tab-resident_portal');
   if (!container) return;
 
+
+  if (!unitNum) return;
+
   try {
-    const res = await fetch(`/api/resident/dashboard?unitNumber=${unitNum}`);
+    const res = await fetch(`/api/resident/my-status?unitNumber=${unitNum}`);
     if (res.ok) {
       const data = await res.json();
       AppState.residentData = data;
+      updateResidentPaymentTargets();
+      renderResidentSubmissionsHistory(data.submissions || []);
+      filterResidentPortal(document.getElementById('resFilterSelect')?.value || 'all');
+    } else {
+      console.error(`Resident status request failed: ${res.status}`);
     }
   } catch (err) {
     console.error('Error rendering resident portal:', err);
   }
 }
+
+// ── Render resident's past payment submission history ──────────────────
+function updateResidentPaymentTargets() {
+  const select = document.getElementById('resCollectionSelect');
+  const monthSelect = document.getElementById('resMonthSelect');
+  if (!select || !monthSelect) return;
+  const submissions = AppState.residentData?.submissions || [];
+  const awaitingReview = new Set(submissions
+    .filter(s => s.collectionId && !['\u0645\u0642\u0628\u0648\u0644', '\u0645\u0631\u0641\u0648\u0636'].includes(s.status))
+    .map(s => String(s.collectionId)));
+  const payableItems = (AppState.residentData?.collections || [])
+    .filter(item => item.status !== '\u062a\u0645 \u0627\u0644\u062f\u0641\u0639' && !awaitingReview.has(String(item.id)));
+  const availableMonths = [...new Set(payableItems.map(item => item.monthYear).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a));
+  const currentMonth = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+  const selectedMonth = availableMonths.includes(monthSelect.value) ? monthSelect.value : (availableMonths[0] || '');
+  monthSelect.innerHTML = availableMonths.length
+    ? availableMonths.map(month => `<option value="${Formatter.escapeHtml(month)}">${Formatter.escapeHtml(Formatter.monthYearArabic(month))}</option>`).join('')
+    : `<option value="">${Formatter.escapeHtml(Formatter.monthYearArabic(currentMonth))} - \u0644\u0627 \u062a\u0648\u062c\u062f \u0645\u062f\u064a\u0648\u0646\u064a\u0627\u062a</option>`;
+  monthSelect.value = selectedMonth;
+  updateResidentPaymentAmount();
+}
+function updateResidentPaymentAmount() {
+  const collectionInput = document.getElementById('resCollectionSelect');
+  const monthSelect = document.getElementById('resMonthSelect');
+  const amountInput = document.getElementById('resAmountInput');
+  if (!collectionInput || !monthSelect || !amountInput) return;
+  const amount = Number(amountInput.value);
+  const submissions = AppState.residentData?.submissions || [];
+  const awaitingReview = new Set(submissions
+    .filter(s => s.collectionId && !['\u0645\u0642\u0628\u0648\u0644', '\u0645\u0631\u0641\u0648\u0636'].includes(s.status))
+    .map(s => String(s.collectionId)));
+  const matches = (AppState.residentData?.collections || []).filter(item =>
+    item.monthYear === monthSelect.value
+    && item.status !== '\u062a\u0645 \u0627\u0644\u062f\u0641\u0639'
+    && !awaitingReview.has(String(item.id))
+    && Number(item.amount) === amount
+  );
+  collectionInput.value = matches.length === 1 ? matches[0].id : '';
+}
+function filterResidentPortal(filter = 'all') {
+  const container = document.getElementById('resCollectionsContainer');
+  if (!container) return;
+
+  const collections = AppState.residentData?.collections || [];
+  const filtered = collections.filter(item => {
+    if (filter === 'paid') return item.status === 'تم الدفع';
+    if (filter === 'unpaid') return item.status !== 'تم الدفع' && (!item.isSpecialLevy || item.isRecurringLevy);
+    if (filter === 'levies') return Boolean(item.isSpecialLevy);
+    return true;
+  }).sort((a, b) => (b.monthYear || '').localeCompare(a.monthYear || ''));
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="p-6 text-center text-sm text-slate-400">لا توجد مستحقات مطابقة لهذا الاختيار.</p>';
+    return;
+  }
+
+  container.innerHTML = `
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 text-slate-500 text-xs">
+          <tr>
+            <th class="px-4 py-3 text-right">الشهر / البند</th>
+            <th class="px-4 py-3 text-right">المبلغ</th>
+            <th class="px-4 py-3 text-right">الحالة</th>
+            <th class="px-4 py-3 text-right">تاريخ الدفع</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filtered.map(item => {
+            const paid = item.status === 'تم الدفع';
+            const label = item.isSpecialLevy
+              ? `${item.levyTitle || 'التزام خاص'}${item.isRecurringLevy ? ` - ${Formatter.monthYearArabic(item.monthYear)}` : ''}`
+              : Formatter.monthYearArabic(item.monthYear);
+            return `<tr class="border-t border-slate-100">
+              <td class="px-4 py-3 font-semibold text-slate-700">${Formatter.escapeHtml(label)}</td>
+              <td class="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">${Formatter.currency(item.amount)}</td>
+              <td class="px-4 py-3"><span class="rounded-full px-2 py-1 text-xs font-bold ${paid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">${Formatter.escapeHtml(item.status || 'معلق')}</span></td>
+              <td class="px-4 py-3 text-slate-500">${Formatter.escapeHtml(item.paymentDate || item.dueDate || '—')}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function renderResidentSubmissionsHistory(submissions) {
+  const container = document.getElementById('resSubmissionsContainer');
+  if (!container) return;
+
+  if (!submissions || submissions.length === 0) {
+    container.innerHTML = `
+      <div class="flex flex-col items-center justify-center py-10 gap-3 text-center">
+        <div class="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center">
+          <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>
+          </svg>
+        </div>
+        <p class="font-bold text-slate-500 text-sm">لا توجد طلبات سابقة</p>
+        <p class="text-xs text-slate-400">أرسل إيصال تحويل وسيظهر هنا مع حالة المراجعة</p>
+      </div>`;
+    return;
+  }
+
+  // Sort newest first — handle both ISO and legacy Arabic date strings safely
+  const sorted = [...submissions].sort((a, b) => {
+    const da = new Date(a.submittedAt);
+    const db2 = new Date(b.submittedAt);
+    const ta = isNaN(da.getTime()) ? 0 : da.getTime();
+    const tb = isNaN(db2.getTime()) ? 0 : db2.getTime();
+    return tb - ta;
+  });
+
+  container.innerHTML = sorted.map((sub, idx) => {
+    // Status config
+    const statusMap = {
+      'قيد المراجعة': { color: 'amber', icon: 'clock', label: 'قيد المراجعة' },
+      'مقبول': { color: 'emerald', icon: 'check-circle', label: 'تمت الموافقة' },
+      'مرفوض': { color: 'rose', icon: 'x-circle', label: 'مرفوض' },
+    };
+    const st = statusMap[sub.status] || statusMap['قيد المراجعة'];
+
+    const statusColors = {
+      amber: { bg: 'bg-amber-50', border: 'border-amber-200', text: 'text-amber-700', dot: 'bg-amber-400', badge: 'bg-amber-100 text-amber-700' },
+      emerald: { bg: 'bg-emerald-50', border: 'border-emerald-200', text: 'text-emerald-700', dot: 'bg-emerald-500', badge: 'bg-emerald-100 text-emerald-700' },
+      rose: { bg: 'bg-rose-50', border: 'border-rose-200', text: 'text-rose-700', dot: 'bg-rose-500', badge: 'bg-rose-100 text-rose-700' },
+    };
+    const c = statusColors[st.color];
+
+    // Parse date safely — handles both ISO and legacy Arabic locale strings
+    const parsedDate = sub.submittedAt ? (() => {
+      const d = new Date(sub.submittedAt);
+      return isNaN(d.getTime()) ? null : d;
+    })() : null;
+    const dateStr = parsedDate
+      ? parsedDate.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })
+      : (sub.submittedAt ? String(sub.submittedAt).slice(0, 16) : '—');
+    const timeStr = parsedDate
+      ? parsedDate.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const monthLbl = sub.collectionTitle || (sub.isSpecialLevy ? (sub.levyTitle || 'التزام خاص') : (sub.monthYear ? (() => {
+      const [y, m] = sub.monthYear.split('-');
+      return new Date(Number(y), Number(m) - 1).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' });
+    })() : '—'));
+
+    const proofThumb = sub.proofImageUrl
+      ? `<div class="shrink-0 cursor-pointer group/thumb" onclick="openProofImageLightbox('${sub.proofImageUrl}', 'إيصال — ${monthLbl}', '${dateStr}')">
+          <div class="relative w-14 h-14 rounded-xl overflow-hidden border-2 ${c.border} shadow-sm group-hover/thumb:shadow-md transition">
+            <img src="${sub.proofImageUrl}" alt="إيصال" class="w-full h-full object-cover group-hover/thumb:scale-110 transition duration-200"
+              onerror="this.closest('.relative').innerHTML='<div class=\\'w-full h-full bg-slate-100 flex items-center justify-center\\'><svg width=\\'18\\' height=\\'18\\' viewBox=\\'0 0 24 24\\' fill=\\'none\\' stroke=\\'#94a3b8\\' stroke-width=\\'2\\'><path d=\\'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\\'/></svg></div>'"
+            />
+            <div class="absolute inset-0 bg-black/0 group-hover/thumb:bg-black/25 transition flex items-center justify-center">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" class="opacity-0 group-hover/thumb:opacity-100 transition">
+                <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+              </svg>
+            </div>
+          </div>
+         </div>`
+      : `<div class="shrink-0 w-14 h-14 rounded-xl bg-slate-100 border-2 border-slate-200 flex items-center justify-center">
+           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+         </div>`;
+
+    return `
+      <div class="flex gap-3 p-4 rounded-2xl border ${c.border} ${c.bg} transition-all hover:shadow-sm group" style="animation: fadeInUp 0.3s ease ${idx * 0.07}s both;">
+
+        <!-- Status Dot + Line -->
+        <div class="flex flex-col items-center gap-1 pt-1 shrink-0">
+          <div class="w-3 h-3 rounded-full ${c.dot} shadow-sm ring-2 ring-white"></div>
+          ${idx < sorted.length - 1 ? `<div class="w-0.5 flex-1 bg-slate-200 rounded-full min-h-[20px]"></div>` : ''}
+        </div>
+
+        <!-- Proof Thumbnail -->
+        ${proofThumb}
+
+        <!-- Main Content -->
+        <div class="flex-1 min-w-0">
+          <div class="flex items-start justify-between gap-2 flex-wrap">
+            <div>
+              <p class="font-black text-slate-800 text-sm">${monthLbl}</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">
+                ${dateStr}
+                ${timeStr ? `<span class="text-slate-300 mx-1">•</span>${timeStr}` : ''}
+              </p>
+            </div>
+            <!-- Status Badge -->
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-black ${c.badge} shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full ${c.dot}"></span>
+              ${st.label}
+            </span>
+          </div>
+
+          <!-- Amount + Method -->
+          <div class="flex items-center gap-3 mt-2 flex-wrap">
+            <span class="inline-flex items-center gap-1 text-xs font-bold text-slate-700 bg-white rounded-lg px-2.5 py-1 border border-slate-200 shadow-sm">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+              ${Number(sub.amount || 0).toLocaleString('ar-EG')} ج.م
+            </span>
+            ${sub.paymentMethod ? `
+            <span class="text-[11px] text-slate-500 bg-white rounded-lg px-2 py-1 border border-slate-100">
+              ${sub.paymentMethod}
+            </span>` : ''}
+          </div>
+
+          <!-- Rejection Reason -->
+          ${sub.status === 'مرفوض' && sub.rejectionReason ? `
+          <div class="mt-2.5 flex items-start gap-2 p-2.5 bg-rose-50 border border-rose-200 rounded-xl">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e11d48" stroke-width="2.5" class="mt-0.5 shrink-0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <div>
+              <p class="text-[10px] font-black text-rose-600 mb-0.5">سبب الرفض:</p>
+              <p class="text-[11px] text-rose-700">${sub.rejectionReason}</p>
+            </div>
+          </div>` : ''}
+
+          <!-- Approved success note -->
+          ${sub.status === 'مقبول' ? `
+          <div class="mt-2.5 flex items-center gap-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5" class="shrink-0"><polyline points="20 6 9 17 4 12"/></svg>
+            <p class="text-[11px] text-emerald-700 font-semibold">تمت الموافقة على هذا الإيصال وتسجيله في السجلات</p>
+          </div>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  // Re-init lucide icons
+  if (window.lucide) lucide.createIcons();
+}
+window.renderResidentSubmissionsHistory = renderResidentSubmissionsHistory;
+
+// ── Resident Profile Update Modal ─────────────────────────────────────
+function openResidentProfileModal() {
+  const user = AppState.currentUser;
+  if (!user) return Toast.show('يرجى تسجيل الدخول أولاً', 'error');
+
+  const unitNum = user.unitNumber || '';
+  const apt = (AppState.apartments || []).find(a => String(a.unitNumber) === String(unitNum)) || {};
+
+  // Remove existing
+  document.getElementById('residentProfileModal')?.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'residentProfileModal';
+  modal.className = 'fixed inset-0 z-[9998] flex items-center justify-center p-4';
+  modal.style.cssText = 'background:rgba(0,0,0,0.6);backdrop-filter:blur(8px);';
+  modal.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 space-y-5 max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+      <div class="flex items-center gap-3 pb-4 border-b border-slate-100">
+        <div class="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center shrink-0">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        </div>
+        <div>
+          <h3 class="font-black text-slate-800 text-base">تحديث بيانات الشقة</h3>
+          <p class="text-xs text-slate-400 mt-0.5">شقة (${unitNum}) — تعديل بيانات المالك والمستأجر</p>
+        </div>
+      </div>
+
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-bold text-slate-700 mb-1 block">رقم الشقة</label>
+            <input id="rpUnitNumber" type="text" value="${unitNum}" disabled class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm bg-slate-50 text-slate-500 font-bold">
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-700 mb-1 block">الدور</label>
+            <input id="rpFloor" type="number" value="${apt.floor || user.floor || 1}" min="1" max="30" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+          </div>
+        </div>
+
+        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-100 space-y-3">
+          <p class="text-xs font-black text-emerald-700 flex items-center gap-1.5">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            بيانات المالك
+          </p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-[11px] text-slate-600 mb-0.5 block">اسم المالك *</label>
+              <input id="rpOwnerName" type="text" value="${apt.ownerName || user.fullName || ''}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-600 mb-0.5 block">هاتف المالك</label>
+              <input id="rpPhone" type="text" value="${apt.phone || user.phone || ''}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500 dir-ltr text-right">
+            </div>
+          </div>
+        </div>
+
+        <div class="p-3 bg-blue-50 rounded-xl border border-blue-100 space-y-3">
+          <p class="text-xs font-black text-blue-700 flex items-center gap-1.5">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+            بيانات المستأجر (إن وجد)
+          </p>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-[11px] text-slate-600 mb-0.5 block">اسم المستأجر</label>
+              <input id="rpTenantName" type="text" value="${apt.tenantName || ''}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500">
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-600 mb-0.5 block">هاتف المستأجر</label>
+              <input id="rpTenantPhone" type="text" value="${apt.tenantPhone || ''}" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-blue-500 dir-ltr text-right">
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-700 mb-1 block">ملاحظات</label>
+          <textarea id="rpNotes" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-emerald-500 resize-none">${apt.notes || ''}</textarea>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 pt-2">
+        <button onclick="submitResidentProfile()"
+          class="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+          حفظ التحديثات
+        </button>
+        <button onclick="document.getElementById('residentProfileModal').remove()"
+          class="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm transition">
+          إلغاء
+        </button>
+      </div>
+    </div>
+  `;
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+  document.body.appendChild(modal);
+}
+
+async function submitResidentProfile() {
+  const user = AppState.currentUser;
+  if (!user) return;
+  const payload = {
+    unitNumber: user.unitNumber,
+    userId: user.id,
+    ownerName: document.getElementById('rpOwnerName')?.value.trim(),
+    phone: document.getElementById('rpPhone')?.value.trim(),
+    floor: document.getElementById('rpFloor')?.value.trim(),
+    tenantName: document.getElementById('rpTenantName')?.value.trim(),
+    tenantPhone: document.getElementById('rpTenantPhone')?.value.trim(),
+    notes: document.getElementById('rpNotes')?.value.trim(),
+  };
+  try {
+    const res = await fetch('/api/resident/update-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (res.ok) {
+      Toast.show('✅ تم تحديث البيانات بنجاح', 'success');
+      document.getElementById('residentProfileModal')?.remove();
+      await refreshAllData();
+    } else {
+      Toast.show(data.error || 'حدث خطأ أثناء التحديث', 'error');
+    }
+  } catch (err) {
+    Toast.show('تعذر الاتصال بالسيرفر', 'error');
+  }
+}
+
+window.openResidentProfileModal = openResidentProfileModal;
+window.submitResidentProfile = submitResidentProfile;
+
+// ── My Unit Full Statement Modal ──────────────────────────────────────
+function openMyUnitStatementModal() {
+  const user = AppState.currentUser;
+  if (!user) return Toast.show('يرجى تسجيل الدخول أولاً', 'error');
+  const unitNum = user.unitNumber || '';
+  if (!unitNum) return Toast.show('لا يوجد رقم شقة مسجل', 'error');
+
+  const data = AppState.residentData;
+  if (!data) return Toast.show('جار تحميل البيانات...', 'info');
+
+  const collections = data.collections || [];
+  const apt = data.apartment || {};
+  const paid = collections.filter(c => c.status === 'تم الدفع');
+  const unpaid = collections.filter(c => c.status !== 'تم الدفع');
+  const totalPaid = paid.reduce((s, c) => s + Number(c.amount || 0), 0);
+  const totalUnpaid = unpaid.reduce((s, c) => s + Number(c.amount || 0), 0);
+
+  document.getElementById('unitStatementModal')?.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'unitStatementModal';
+  modal.className = 'fixed inset-0 z-[9998] flex items-center justify-center p-4';
+  modal.style.cssText = 'background:rgba(0,0,0,0.6);backdrop-filter:blur(8px);';
+  modal.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto" onclick="event.stopPropagation()">
+
+      <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </div>
+          <div>
+            <h3 class="font-black text-slate-800 text-base">كشف حساب شقة (${unitNum})</h3>
+            <p class="text-xs text-slate-400">${apt.ownerName || user.fullName || ''}</p>
+          </div>
+        </div>
+        <button onclick="document.getElementById('unitStatementModal').remove()"
+          class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-100 flex items-center justify-center transition">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Summary Cards -->
+      <div class="grid grid-cols-3 gap-3">
+        <div class="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-center">
+          <p class="text-[10px] text-emerald-600 font-bold">إجمالي المدفوع</p>
+          <p class="text-lg font-black text-emerald-700">${Number(totalPaid).toLocaleString('ar-EG')} <span class="text-xs">ج.م</span></p>
+        </div>
+        <div class="p-3 bg-rose-50 rounded-xl border border-rose-200 text-center">
+          <p class="text-[10px] text-rose-600 font-bold">إجمالي المتبقي</p>
+          <p class="text-lg font-black text-rose-700">${Number(totalUnpaid).toLocaleString('ar-EG')} <span class="text-xs">ج.م</span></p>
+        </div>
+        <div class="p-3 bg-slate-50 rounded-xl border border-slate-200 text-center">
+          <p class="text-[10px] text-slate-600 font-bold">عدد الأشهر</p>
+          <p class="text-lg font-black text-slate-700">${collections.length}</p>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <div class="overflow-x-auto rounded-xl border border-slate-200">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-slate-600 text-xs">
+            <tr>
+              <th class="px-3 py-2 text-right font-bold">الشهر</th>
+              <th class="px-3 py-2 text-right font-bold">المبلغ</th>
+              <th class="px-3 py-2 text-right font-bold">الحالة</th>
+              <th class="px-3 py-2 text-right font-bold">تاريخ الدفع</th>
+              <th class="px-3 py-2 text-right font-bold">طريقة الدفع</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${collections.length === 0
+      ? `<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400 text-xs">لا توجد سجلات بعد</td></tr>`
+      : [...collections].sort((a, b) => (b.monthYear || '').localeCompare(a.monthYear || '')).map(c => {
+        const isPaid = c.status === 'تم الدفع';
+        return `<tr class="border-t border-slate-100 ${isPaid ? 'bg-emerald-50/30' : 'bg-rose-50/30'}">
+                    <td class="px-3 py-2 font-bold text-slate-800">${c.monthYear || '—'}</td>
+                    <td class="px-3 py-2 font-bold text-slate-700">${Number(c.amount || 0).toLocaleString('ar-EG')} ج.م</td>
+                    <td class="px-3 py-2">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${c.status}</span>
+                    </td>
+                    <td class="px-3 py-2 text-xs text-slate-500">${c.paymentDate || '—'}</td>
+                    <td class="px-3 py-2 text-xs text-slate-500">${c.paymentMethod || '—'}</td>
+                  </tr>`;
+      }).join('')
+    }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+  document.body.appendChild(modal);
+}
+
+window.openMyUnitStatementModal = openMyUnitStatementModal;
 
 async function quickPayCollection(id) {
   try {
@@ -1602,6 +2326,22 @@ async function quickPayCollection(id) {
 }
 
 async function markUnpaid(id) {
+  try {
+    const submissionsRes = await fetch('/api/collector/pending-submissions');
+    if (submissionsRes.ok) {
+      const submissions = await submissionsRes.json();
+      const acceptedSubmission = submissions.find(sub => String(sub.collectionId || '') === String(id)
+        && ['مقبول', 'تم الاعتماد'].includes(sub.status));
+      if (acceptedSubmission) {
+        openRejectModal(acceptedSubmission.id);
+        return;
+      }
+    }
+  } catch (err) {
+    Toast.show('تعذر تحميل بيانات الإيصال المرتبط', 'error');
+    return;
+  }
+
   if (!window.confirm('هل أنت تأكد من إلغاء سداد هذا الاشتراك وإعادته كمعلق؟')) return;
   try {
     const res = await fetch('/api/collections/unpay', {
@@ -1609,10 +2349,13 @@ async function markUnpaid(id) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id })
     });
-    if (res.ok) {
-      Toast.show('تمت إعادة الاشتراك إلى حالة معلق', 'info');
-      await refreshAllData();
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      Toast.show(data.error || 'تعذر إلغاء السداد', 'error');
+      return;
     }
+    Toast.show('تمت إعادة الاشتراك إلى حالة معلق', 'success');
+    await refreshAllData();
   } catch (err) {
     Toast.show('حدث خطأ أثناء العملية', 'error');
   }
@@ -1640,6 +2383,11 @@ async function deleteCollection(id) {
   try {
     const res = await fetch(`/api/collections/${id}`, { method: 'DELETE' });
     if (res.ok) {
+      const result = await res.json();
+      if (!result.deleted) {
+        Toast.show(result.error || 'لم يتم حذف سجل التحصيل', 'error');
+        return;
+      }
       Toast.show('تم حذف سجل التحصيل بنجاح', 'info');
       await refreshAllData();
     } else {
@@ -1763,6 +2511,48 @@ function closeReceiptModal() {
   if (modal) modal.classList.add('hidden');
 }
 
+function printReceipt() {
+  const container = document.getElementById('receiptContainer');
+  if (!container) { window.print(); return; }
+
+  // Open a minimal print window with just the receipt HTML
+  const printWin = window.open('', '_blank', 'width=700,height=900');
+  if (!printWin) { window.print(); return; }
+
+  printWin.document.write(`
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <meta charset="UTF-8">
+  <title>إيصال استلام اشتراك صيانة</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap');
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Cairo', sans-serif; background: #fff; color: #1e293b; padding: 32px; direction: rtl; }
+    .receipt { max-width: 600px; margin: auto; border: 2px solid #e2e8f0; border-radius: 16px; padding: 32px; }
+    h3 { color: #059669; font-size: 1.25rem; font-weight: 900; }
+    p.sub { font-size: 0.75rem; color: #64748b; margin-top: 4px; }
+    .badge { display:inline-block; padding: 3px 12px; background:#d1fae5; color:#065f46; border-radius:999px; font-size:0.7rem; font-weight:700; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 16px; border-bottom: 1px solid #e2e8f0; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 0.8rem; }
+    .label { color: #94a3b8; display: block; margin-bottom: 2px; }
+    .value { font-weight: 700; }
+    .amount { color: #059669; font-size: 1rem; font-weight: 900; }
+    .footer { margin-top: 20px; padding-top: 16px; border-top: 1px solid #e2e8f0; display:flex; justify-content:space-between; align-items:center; font-size:0.75rem; color:#64748b; }
+    @media print {
+      body { padding: 0; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  ${container.innerHTML}
+  <script>window.onload = function() { window.print(); setTimeout(() => window.close(), 500); }<\/script>
+</body>
+</html>`);
+  printWin.document.close();
+}
+
 function openPayModal(id) {
   const item = id ? (AppState.collections || []).find(c => c.id === id) : null;
   const modal = document.getElementById('payModal');
@@ -1791,7 +2581,7 @@ function openPayModal(id) {
     if (payAptFee) payAptFee.textContent = `الشهر: ${item.monthYear} · المبلغ: ${item.amount || 0} ج.م · الحالة: ${item.status}`;
     if (searchInput) searchInput.value = `شقة ${item.unitNumber} — ${item.ownerName || ''}`;
     if (badge) badge.classList.remove('hidden');
-    if (payAmount) payAmount.value = item.amount || 500;
+    if (payAmount) payAmount.value = item.amount || DEFAULT_MONTHLY_FEE;
     if (payMethod) payMethod.value = item.paymentMethod || 'كاش';
     if (payNotes) payNotes.value = item.notes || '';
   }
@@ -1818,28 +2608,28 @@ function openApartmentModal(aptId = null) {
   const dropdown = document.getElementById('aptUnitDropdown');
   if (dropdown) dropdown.classList.add('hidden');
 
-  const idInput       = document.getElementById('aptIdInput') || document.getElementById('apartmentIdInput');
-  const unitInput     = document.getElementById('aptUnitInput') || document.getElementById('aptUnitNumberInput') || document.getElementById('apartmentUnitInput');
-  const floorInput    = document.getElementById('aptFloorInput') || document.getElementById('apartmentFloorInput');
-  const ownerInput    = document.getElementById('aptOwnerInput') || document.getElementById('aptOwnerNameInput') || document.getElementById('apartmentOwnerInput');
-  const phoneInput    = document.getElementById('aptPhoneInput') || document.getElementById('apartmentPhoneInput');
-  const tenantNameInput  = document.getElementById('aptTenantNameInput');
+  const idInput = document.getElementById('aptIdInput') || document.getElementById('apartmentIdInput');
+  const unitInput = document.getElementById('aptUnitInput') || document.getElementById('aptUnitNumberInput') || document.getElementById('apartmentUnitInput');
+  const floorInput = document.getElementById('aptFloorInput') || document.getElementById('apartmentFloorInput');
+  const ownerInput = document.getElementById('aptOwnerInput') || document.getElementById('aptOwnerNameInput') || document.getElementById('apartmentOwnerInput');
+  const phoneInput = document.getElementById('aptPhoneInput') || document.getElementById('apartmentPhoneInput');
+  const tenantNameInput = document.getElementById('aptTenantNameInput');
   const tenantPhoneInput = document.getElementById('aptTenantPhoneInput');
-  const feeInput      = document.getElementById('aptFeeInput') || document.getElementById('aptMonthlyFeeInput') || document.getElementById('apartmentFeeInput');
-  const notesInput    = document.getElementById('aptNotesInput');
+  const feeInput = document.getElementById('aptFeeInput') || document.getElementById('aptMonthlyFeeInput') || document.getElementById('apartmentFeeInput');
+  const notesInput = document.getElementById('aptNotesInput');
 
   if (aptId && AppState.apartments) {
     const apt = AppState.apartments.find(a => a.id === aptId || String(a.unitNumber) === String(aptId));
     if (apt) {
-      if (idInput)          idInput.value          = apt.id;
-      if (unitInput)        unitInput.value        = apt.unitNumber;
-      if (floorInput)       floorInput.value       = apt.floor || 1;
-      if (ownerInput)       ownerInput.value       = apt.ownerName || '';
-      if (phoneInput)       phoneInput.value       = apt.phone || '';
-      if (tenantNameInput)  tenantNameInput.value  = apt.tenantName || '';
+      if (idInput) idInput.value = apt.id;
+      if (unitInput) unitInput.value = apt.unitNumber;
+      if (floorInput) floorInput.value = apt.floor || 1;
+      if (ownerInput) ownerInput.value = apt.ownerName || '';
+      if (phoneInput) phoneInput.value = apt.phone || '';
+      if (tenantNameInput) tenantNameInput.value = apt.tenantName || '';
       if (tenantPhoneInput) tenantPhoneInput.value = apt.tenantPhone || '';
-      if (feeInput)         feeInput.value         = apt.monthlyFee || 500;
-      if (notesInput)       notesInput.value       = apt.notes || '';
+      if (feeInput) feeInput.value = apt.monthlyFee || DEFAULT_MONTHLY_FEE;
+      if (notesInput) notesInput.value = apt.notes || '';
     }
   } else {
     if (idInput) idInput.value = '';
@@ -1952,32 +2742,43 @@ async function renderCategoryList() {
 
   try {
     const res = await fetch('/api/expense-categories');
+    if (!res.ok) throw new Error('fetch failed');
     const categories = await res.json();
 
     if (!categories.length) {
-      container.innerHTML = '<li class="text-xs text-slate-400 text-center py-4">لا توجد فئات بعد</li>';
+      container.innerHTML = '<li class="text-xs text-slate-400 text-center py-4 italic">لا توجد فئات بعد</li>';
       return;
     }
 
-    container.innerHTML = categories.map(cat => `
-      <li class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 group hover:border-rose-200 hover:bg-rose-50 transition">
-        <span class="flex items-center gap-2">
-          <i data-lucide="tag" class="w-3.5 h-3.5 text-emerald-500 shrink-0"></i>
-          <span class="text-sm font-semibold text-slate-800">${cat}</span>
+    container.innerHTML = categories.map((cat, i) => `
+      <li class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-rose-300 hover:bg-rose-50 transition-all">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center text-[10px] font-black shrink-0">${i + 1}</span>
+          <span class="text-sm font-semibold text-slate-800 truncate">${cat}</span>
         </span>
         <button
           type="button"
+          data-cat="${i}"
           title="حذف الفئة"
-          onclick="deleteCategory('${cat.replace(/'/g, "&apos;")}')"
-          class="w-7 h-7 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-rose-500 transition opacity-0 group-hover:opacity-100"
+          class="cat-delete-btn shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-rose-500 border border-rose-200 bg-white hover:bg-rose-500 hover:text-white hover:border-rose-500 transition-all"
         >
-          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          حذف
         </button>
       </li>
     `).join('');
 
-    // Re-init lucide icons for newly rendered elements
-    if (window.lucide) lucide.createIcons();
+    // Store categories array on container for event delegation lookup
+    container._categories = categories;
+
+    // Single event listener via delegation (avoids all onclick/string issues)
+    container.onclick = (e) => {
+      const btn = e.target.closest('.cat-delete-btn');
+      if (!btn) return;
+      const idx = parseInt(btn.getAttribute('data-cat'), 10);
+      const catName = container._categories[idx];
+      if (catName) deleteCategory(catName);
+    };
 
   } catch (err) {
     container.innerHTML = '<li class="text-xs text-rose-500 text-center py-3">خطأ في تحميل الفئات</li>';
@@ -1996,13 +2797,13 @@ async function deleteCategory(name) {
       return;
     }
     Toast.show(`تم حذف فئة "${name}"`, 'info');
-    // Refresh modal list + selects
     await renderCategoryList();
     await loadExpenseCategories();
   } catch (err) {
     Toast.show('خطأ في الاتصال بالخادم', 'error');
   }
 }
+
 
 async function handleAddCategorySubmit() {
   const input = document.getElementById('newCategoryNameInput');
@@ -2023,15 +2824,17 @@ async function handleAddCategorySubmit() {
       Toast.show(data.error || 'حدث خطأ أثناء إضافة الفئة', 'error');
       return;
     }
-    // Reload categories and auto-select the new one
-    await loadExpenseCategories(name);
+    // Clear input and refresh the list inside the modal
+    if (input) { input.value = ''; input.focus(); }
+    await renderCategoryList();        // refresh modal list
+    await loadExpenseCategories(name); // refresh selects in expense form
     Toast.show(`تم إضافة فئة "${name}" بنجاح`, 'success');
-    closeAddCategoryModal();
   } catch (err) {
     console.error('Error adding category:', err);
     Toast.show('حدث خطأ في الاتصال بالخادم', 'error');
   }
 }
+
 
 function openUserModal(userId = null) {
   const modal = document.getElementById('userModal');
@@ -2285,19 +3088,24 @@ async function handleUserSubmit(e) {
 
 async function handleApartmentSubmit(e) {
   if (e && e.preventDefault) e.preventDefault();
-  const id = document.getElementById('apartmentIdInput')?.value || document.getElementById('aptIdInput')?.value;
-  const unitNumber = document.getElementById('aptUnitNumberInput')?.value || document.getElementById('apartmentUnitInput')?.value;
-  const floor = document.getElementById('aptFloorInput')?.value || document.getElementById('apartmentFloorInput')?.value;
-  const ownerName = document.getElementById('aptOwnerNameInput')?.value || document.getElementById('apartmentOwnerInput')?.value;
-  const phone = document.getElementById('aptPhoneInput')?.value || document.getElementById('apartmentPhoneInput')?.value;
-  const monthlyFee = document.getElementById('aptMonthlyFeeInput')?.value || document.getElementById('apartmentFeeInput')?.value;
+
+  // Read from the actual IDs present in the HTML modal
+  const id = document.getElementById('aptIdInput')?.value?.trim();
+  const unitNumber = document.getElementById('aptUnitInput')?.value?.trim();
+  const floor = document.getElementById('aptFloorInput')?.value?.trim();
+  const ownerName = document.getElementById('aptOwnerInput')?.value?.trim();
+  const phone = document.getElementById('aptPhoneInput')?.value?.trim();
+  const tenantName = document.getElementById('aptTenantNameInput')?.value?.trim();
+  const tenantPhone = document.getElementById('aptTenantPhoneInput')?.value?.trim();
+  const monthlyFee = document.getElementById('aptFeeInput')?.value?.trim();
+  const notes = document.getElementById('aptNotesInput')?.value?.trim();
 
   if (!unitNumber || !ownerName) {
     Toast.show('يرجى تزويد رقم الشقة واسم المالك', 'error');
     return;
   }
 
-  const payload = { unitNumber, floor, ownerName, phone, monthlyFee };
+  const payload = { unitNumber, floor, ownerName, phone, tenantName, tenantPhone, monthlyFee, notes };
 
   try {
     const url = id ? `/api/apartments/${id}` : '/api/apartments';
@@ -2321,6 +3129,7 @@ async function handleApartmentSubmit(e) {
   }
 }
 
+
 async function handleExpenseSubmit(e) {
   if (e && e.preventDefault) e.preventDefault();
   const form = document.getElementById('expenseForm');
@@ -2334,7 +3143,12 @@ async function handleExpenseSubmit(e) {
 
     const res = await fetch(url, { method, body: formData });
     if (res.ok) {
-      Toast.show(id ? 'تم تحديث المصروف بنجاح' : 'تم تسجيل المصروف بنجاح', 'success');
+      const isOwnerObligation = !id && formData.get('collectFromOwners') === 'true';
+      Toast.show(id
+        ? 'تم تحديث المصروف بنجاح'
+        : (isOwnerObligation
+          ? 'تم تسجيل التزامات الشقق فقط؛ تُضاف المبالغ إلى الخزنة عند تحصيلها'
+          : 'تم تسجيل المصروف بنجاح'), 'success');
       closeExpenseModal();
       await refreshAllData();
       renderExpensesTable();
@@ -2376,25 +3190,57 @@ async function handlePaymentSubmit(e) {
 
 async function handleBuildingSettingsSubmit(e) {
   if (e && e.preventDefault) e.preventDefault();
-  const boardTitle = document.getElementById('settingBoardTitle')?.value;
-  const treasurerName = document.getElementById('settingTreasurerName')?.value;
-  const totalUnits = document.getElementById('settingTotalUnits')?.value;
-  const treasuryInitial = document.getElementById('settingTreasuryInitial')?.value;
-  const address = document.getElementById('settingBuildingAddress')?.value;
+  const boardTitle = document.getElementById('settingBoardTitle')?.value?.trim();
+  const treasurerName = document.getElementById('settingTreasurerName')?.value?.trim();
+  const totalUnitsRaw = document.getElementById('settingTotalUnits')?.value;
+  const treasuryRaw = document.getElementById('settingTreasuryInitial')?.value;
+  const address = document.getElementById('settingBuildingAddress')?.value?.trim();
+  const maintenanceStartMonth = document.getElementById('settingMaintenanceStartMonth')?.value || null;
+
+  // Allow any numeric value (including 0 and negatives); keep existing if blank
+  const treasuryInitial = treasuryRaw !== '' && treasuryRaw !== null && !isNaN(Number(treasuryRaw))
+    ? Number(treasuryRaw)
+    : (AppState.buildingInfo?.treasuryInitial ?? 0);
+
+  const totalUnits = totalUnitsRaw !== '' ? Number(totalUnitsRaw) : (AppState.buildingInfo?.totalUnits ?? 0);
 
   try {
     const res = await fetch('/api/building-info', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ boardTitle, treasurerName, totalUnits: Number(totalUnits), treasuryInitial: Number(treasuryInitial), address })
+      body: JSON.stringify({
+        boardTitle, treasurerName, totalUnits,
+        treasuryInitial, address, maintenanceStartMonth
+      })
     });
     if (res.ok) {
-      Toast.show('تم حفظ إعدادات اتحاد الملاك بنجاح', 'success');
+      const data = await res.json();
+      AppState.buildingInfo = data.buildingInfo || {};
+      updateMaintenanceStartBadge(maintenanceStartMonth);
+      // Update the field to show the actual saved value
+      const ti = document.getElementById('settingTreasuryInitial');
+      if (ti) ti.value = AppState.buildingInfo.treasuryInitial ?? '';
+      Toast.show(`✅ تم الحفظ — الرصيد الافتتاحي: ${Number(treasuryInitial).toLocaleString('ar-EG')} ج.م`, 'success');
       await refreshAllData();
+    } else {
+      const err = await res.json();
+      Toast.show(err.error || 'خطأ في حفظ الإعدادات', 'error');
     }
   } catch (err) {
     Toast.show('خطأ في حفظ الإعدادات', 'error');
   }
+}
+
+/** Updates the amber badge showing the saved maintenance start month in Arabic */
+function updateMaintenanceStartBadge(monthVal) {
+  const badge = document.getElementById('maintenanceStartBadge');
+  if (!badge) return;
+  if (!monthVal) { badge.classList.add('hidden'); badge.innerHTML = ''; return; }
+  const [y, m] = monthVal.split('-');
+  const arabicMonths = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const monthName = arabicMonths[parseInt(m, 10) - 1] || m;
+  badge.classList.remove('hidden');
+  badge.innerHTML = `<span class="block text-[10px] text-amber-600 font-bold">بداية الصيانة</span><span class="text-sm">${monthName} ${y}</span>`;
 }
 
 async function handleResidentPaymentSubmit(e) {
@@ -2412,6 +3258,21 @@ async function handleResidentPaymentSubmit(e) {
   }
   if (monthSelect && (!monthSelect.value || monthSelect.value.trim() === '')) {
     monthSelect.value = currentMonth;
+  }
+  updateResidentPaymentAmount();
+  if (!document.getElementById('resCollectionSelect')?.value) {
+    const month = monthSelect?.value || '';
+    const amount = Number(document.getElementById('resAmountInput')?.value);
+    const awaitingReview = new Set((AppState.residentData?.submissions || [])
+      .filter(submission => submission.collectionId && !['\u0645\u0642\u0628\u0648\u0644', '\u0645\u0631\u0641\u0648\u0636'].includes(submission.status))
+      .map(submission => String(submission.collectionId)));
+    const eligible = (AppState.residentData?.collections || []).filter(item => item.monthYear === month
+      && item.status !== '\u062a\u0645 \u0627\u0644\u062f\u0641\u0639' && !awaitingReview.has(String(item.id)));
+    const sameAmount = eligible.filter(item => Number(item.amount) === amount);
+    Toast.show(sameAmount.length > 1
+      ? '\u0647\u0646\u0627\u0643 \u0623\u0643\u062b\u0631 \u0645\u0646 \u0627\u0644\u062a\u0632\u0627\u0645 \u0628\u0646\u0641\u0633 \u0627\u0644\u0645\u0628\u0644\u063a \u0641\u064a \u0647\u0630\u0627 \u0627\u0644\u0634\u0647\u0631. \u062a\u0648\u0627\u0635\u0644 \u0645\u0639 \u0627\u0644\u0625\u062f\u0627\u0631\u0629 \u0644\u062a\u062d\u062f\u064a\u062f \u0627\u0644\u0628\u0646\u062f.'
+      : '\u0627\u062e\u062a\u0631 \u0634\u0647\u0631\u064b\u0627 \u0645\u0633\u062a\u062d\u0642\u064b\u0627 \u0648\u0627\u0643\u062a\u0628 \u0645\u0628\u0644\u063a \u0623\u062d\u062f \u0627\u0644\u0627\u0644\u062a\u0632\u0627\u0645\u0627\u062a \u0627\u0644\u0643\u0627\u0645\u0644\u0629 \u0644\u0647\u0630\u0627 \u0627\u0644\u0634\u0647\u0631.', 'error');
+    return;
   }
 
   const formData = new FormData(form);
@@ -2473,7 +3334,7 @@ function renderCamerasGrid() {
 
   // Destroy previous JSMpeg players
   Object.values(AppState.jsmpegPlayers).forEach(player => {
-    try { if (player && player.destroy) player.destroy(); } catch (e) {}
+    try { if (player && player.destroy) player.destroy(); } catch (e) { }
   });
   AppState.jsmpegPlayers = {};
 
@@ -2535,7 +3396,7 @@ function renderCamerasGrid() {
         <!-- Camera Stream Viewport -->
         <div id="cam-viewport-${cam.id}" class="relative bg-black h-56 sm:h-64 flex items-center justify-center overflow-hidden group">
           ${isOnline ? (
-            isRtsp ? `
+        isRtsp ? `
               <div id="overlay-${cam.id}" class="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center z-10">
                 <div class="w-8 h-8 border-4 border-white/10 border-l-emerald-500 rounded-full animate-spin mb-3"></div>
                 <span class="text-xs text-slate-300 font-bold">جاري الاتصال بالكاميرا...</span>
@@ -2556,7 +3417,7 @@ function renderCamerasGrid() {
                 <span>${Formatter.escapeHtml(cam.type || 'ISAPI')}</span>
               </div>
             `
-          ) : `
+      ) : `
             <div class="text-center p-4">
               <i data-lucide="video-off" class="w-10 h-10 text-slate-600 mx-auto mb-2"></i>
               <p class="text-xs text-slate-400 font-bold">البث المباشر متوقف حالياً</p>
@@ -2806,19 +3667,181 @@ window.quickPayCollection = quickPayCollection;
 window.markUnpaid = markUnpaid;
 window.openReceiptModal = openReceiptModal;
 window.closeReceiptModal = closeReceiptModal;
+window.printReceipt = printReceipt;
+
+// ── Professional Image Lightbox ──────────────────────────────────────
+function openProofImageLightbox(url, title, subtitle) {
+  const lb = document.getElementById('proofImageLightbox');
+  const img = document.getElementById('lightboxImage');
+  const skel = document.getElementById('lightboxSkeleton');
+  const dlBtn = document.getElementById('lightboxDownloadBtn');
+  const ttl = document.getElementById('lightboxTitle');
+  const sub = document.getElementById('lightboxSubtitle');
+  if (!lb || !img) return;
+
+  // Reset skeleton
+  skel.classList.remove('hidden');
+  skel.innerHTML = `
+    <div class="flex flex-col items-center gap-3">
+      <div class="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
+      <span class="text-slate-400 text-xs">جار تحميل الصورة...</span>
+    </div>`;
+
+  img.src = url;
+  if (dlBtn) { dlBtn.href = url; }
+  if (ttl) ttl.textContent = title || 'إيصال التحويل';
+  if (sub) sub.textContent = subtitle || 'صورة إثبات السداد';
+
+  lb.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  if (window.lucide) lucide.createIcons();
+
+  // ESC to close
+  lb._escHandler = (e) => { if (e.key === 'Escape') closeProofImageLightbox(); };
+  document.addEventListener('keydown', lb._escHandler);
+}
+
+function closeProofImageLightbox(e) {
+  if (e && e.target !== document.getElementById('proofImageLightbox')) return;
+  const lb = document.getElementById('proofImageLightbox');
+  if (!lb) return;
+  lb.classList.add('hidden');
+  document.body.style.overflow = '';
+  const img = document.getElementById('lightboxImage');
+  if (img) img.src = '';
+  if (lb._escHandler) document.removeEventListener('keydown', lb._escHandler);
+}
+
+window.openProofImageLightbox = openProofImageLightbox;
+window.closeProofImageLightbox = closeProofImageLightbox;
 window.openPayModal = openPayModal;
 window.closePayModal = closePayModal;
 window.handlePayAptSearch = handlePayAptSearch;
 window.selectPayApt = selectPayApt;
 window.handleLevyAptSearch = handleLevyAptSearch;
 window.selectLevyApt = selectLevyApt;
+window.toggleLevyFields = toggleLevyFields;
+window.selectPresetUnits = selectPresetUnits;
+window.recalculateLevyBreakdown = recalculateLevyBreakdown;
 window.handleAptUnitSearch = handleAptUnitSearch;
 window.selectAptUnit = selectAptUnit;
 window.exportCollectionsCSV = exportCollectionsCSV;
 window.loadBuildingSettings = loadBuildingSettings;
+// ── Approve a resident payment submission ──────────────────────────────
+async function approveSubmission(submissionId) {
+  if (!submissionId) return;
+  try {
+    const res = await fetch('/api/collector/review-submission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ submissionId, status: 'مقبول' })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      Toast.show('✅ تم قبول واعتماد الإيصال بنجاح', 'success');
+      await refreshAllData();
+      // Force refresh the pending submissions table regardless of active tab
+      if (typeof renderPendingSubmissionsTable === 'function') renderPendingSubmissionsTable();
+    } else {
+      Toast.show(data.error || 'حدث خطأ أثناء القبول', 'error');
+    }
+  } catch (err) {
+    Toast.show('خطأ في الاتصال بالخادم', 'error');
+  }
+}
+
+// ── Open reject modal for a submission ────────────────────────────────
+function openRejectModal(submissionId) {
+  if (!submissionId) return;
+
+  // Remove any existing reject modal
+  const existing = document.getElementById('rejectSubmissionModal');
+  if (existing) existing.remove();
+
+  const modal = document.createElement('div');
+  modal.id = 'rejectSubmissionModal';
+  modal.className = 'fixed inset-0 z-[9998] flex items-center justify-center p-4';
+  modal.style.cssText = 'background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);';
+  modal.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-5" onclick="event.stopPropagation()">
+      <div class="flex items-center gap-3 pb-4 border-b border-slate-100">
+        <div class="w-10 h-10 rounded-xl bg-rose-100 flex items-center justify-center shrink-0">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#e11d48" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+        </div>
+        <div>
+          <h3 class="font-black text-slate-800 text-base">رفض الإيصال</h3>
+          <p class="text-xs text-slate-400 mt-0.5">يرجى كتابة سبب الرفض لإبلاغ الساكن</p>
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <label class="text-xs font-bold text-slate-700">سبب الرفض <span class="text-rose-500">*</span></label>
+        <textarea id="rejectReasonInput" rows="3" placeholder="مثال: الصورة غير واضحة / المبلغ غير مطابق..."
+          class="w-full px-4 py-3 border border-slate-200 rounded-xl text-sm focus:outline-none focus:border-rose-400 resize-none bg-slate-50"></textarea>
+      </div>
+
+      <div class="flex items-center gap-3 pt-1">
+        <button onclick="submitRejection('${submissionId}')"
+          class="flex-1 py-3 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded-xl text-sm transition flex items-center justify-center gap-2 shadow-sm">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>
+          </svg>
+          تأكيد الرفض
+        </button>
+        <button onclick="document.getElementById('rejectSubmissionModal').remove()"
+          class="px-5 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-sm transition">
+          إلغاء
+        </button>
+      </div>
+    </div>
+  `;
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+  document.body.appendChild(modal);
+
+  // Focus textarea
+  setTimeout(() => document.getElementById('rejectReasonInput')?.focus(), 100);
+}
+
+async function submitRejection(submissionId) {
+  const reason = document.getElementById('rejectReasonInput')?.value.trim();
+  if (!reason) {
+    Toast.show('يرجى كتابة سبب الرفض', 'error');
+    return;
+  }
+  try {
+    const res = await fetch('/api/collector/review-submission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ submissionId, status: 'مرفوض', rejectionReason: reason })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      document.getElementById('rejectSubmissionModal')?.remove();
+      Toast.show('تم رفض الإيصال وإبلاغ الساكن', 'info');
+      await refreshAllData();
+      // Force refresh the pending submissions table regardless of active tab
+      if (typeof renderPendingSubmissionsTable === 'function') renderPendingSubmissionsTable();
+    } else {
+      Toast.show(data.error || 'حدث خطأ أثناء الرفض', 'error');
+    }
+  } catch (err) {
+    Toast.show('خطأ في الاتصال بالخادم', 'error');
+  }
+}
+
+window.approveSubmission = approveSubmission;
+window.openRejectModal = openRejectModal;
+window.submitRejection = submitRejection;
+
 window.renderCollectorPendingQueue = renderCollectorPendingQueue;
+window.renderPendingSubmissionsTable = renderPendingSubmissionsTable;
 window.renderUsersTable = renderUsersTable;
+
+
 window.renderResidentPortal = renderResidentPortal;
+window.filterResidentPortal = filterResidentPortal;
 window.renderDashboardCharts = renderDashboardCharts;
 window.openCameraModal = openCameraModal;
 window.closeCameraModal = closeCameraModal;
@@ -2834,3 +3857,4 @@ window.setCameraGrid = setCameraGrid;
 window.renderCamerasGrid = renderCamerasGrid;
 window.deleteCamera = deleteCamera;
 window.toggleCameraEnabled = toggleCameraEnabled;
+window.updateMaintenanceStartBadge = updateMaintenanceStartBadge;

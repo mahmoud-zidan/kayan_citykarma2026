@@ -5,7 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "build:css": "tailwindcss -i ./public/css/tailwind.src.css -o ./public/css/tailwind.min.css --minify"
   },
   "keywords": [
     "building",
@@ -23,5 +24,8 @@
     "express-ws": "^5.0.2",
     "multer": "^1.4.5-lts.1",
     "rtsp-relay": "^1.9.0"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
   }
 }

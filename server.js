@@ -16,6 +16,7 @@ try {
 }
 
 const PORT = process.env.PORT || 3001;
+const DEFAULT_MONTHLY_FEE = 100;
 const DB_FILE = path.join(__dirname, 'data', 'database.json');
 const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
 
@@ -78,6 +79,11 @@ function readData() {
   try {
     const data = fs.readFileSync(DB_FILE, 'utf8');
     const parsed = JSON.parse(data);
+    const monthsReconciled = reconcileLegacyCollectionMonths(parsed);
+    const recurringInstallmentsAdded = materializeRecurringLevies(parsed);
+    const approvedPaymentsReconciled = reconcileApprovedMonthlyPayments(parsed);
+    const orphanedLeviesRemoved = removeOrphanedUnpaidLevies(parsed);
+    if (monthsReconciled || recurringInstallmentsAdded || approvedPaymentsReconciled || orphanedLeviesRemoved) writeData(parsed);
     if (!parsed.buildingInfo) {
       parsed.buildingInfo = {
         name: 'عمارة الياسمين (242)',
@@ -121,25 +127,238 @@ function writeData(data) {
 }
 // Ensure cameras array exists in database
 
+// Accept both the YYYY-MM keys used by the system and legacy Arabic month labels.
+function canonicalMonthYear(value) {
+  const raw = String(value || '').trim();
+  if (/^\d{4}-\d{2}$/.test(raw)) return raw;
+
+  const match = raw.match(/^(.+)\s+(\d{4})$/);
+  if (!match) return '';
+  const monthIndex = [
+    'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+    'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
+  ].indexOf(match[1]);
+  return monthIndex < 0 ? '' : `${match[2]}-${String(monthIndex + 1).padStart(2, '0')}`;
+}
+
+function maintenanceStartMonth(db) {
+  return canonicalMonthYear(db.buildingInfo?.maintenanceStartMonth) || '2026-08';
+}
+
+// Create one installment per configured unit/month only after its due date.
+function materializeRecurringLevies(db) {
+  if (!Array.isArray(db.expenses) || !Array.isArray(db.collections)) return false;
+  const plans = [
+    ...(Array.isArray(db.levyPlans) ? db.levyPlans.filter(plan => plan.active !== false).map(plan => ({
+      ...plan, id: plan.id, levyUnitNumbers: plan.unitNumbers || [],
+      levyAmountPerUnit: plan.amountPerUnit, recurringStartMonth: plan.startMonth,
+      levyDueDay: plan.dueDay, isRecurringLevy: true, levyPlanId: plan.id
+    })) : []),
+    ...db.expenses.filter(expense => expense.isRecurringLevy && !expense.levyPlanInactive).map(expense => ({
+      ...expense, levyPlanId: null, legacyExpenseId: expense.id
+    }))
+  ];
+  const localNow = new Date();
+  const today = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
+  const existing = new Set(db.collections.map(c => c.id));
+  let added = false;
+
+  for (const expense of plans) {
+    if (!expense.isRecurringLevy || !Array.isArray(expense.levyUnitNumbers)) continue;
+    const startMonth = canonicalMonthYear(expense.recurringStartMonth || expense.date?.slice(0, 7));
+    if (!startMonth) continue;
+    const dueDay = Math.min(31, Math.max(1, Number(expense.levyDueDay) || 1));
+    const amount = Number(expense.levyAmountPerUnit) || 0;
+    const [todayYear, todayMonthNumber] = today.slice(0, 7).split('-').map(Number);
+    let month = startMonth;
+
+    while (month <= `${todayYear}-${String(todayMonthNumber).padStart(2, '0')}`) {
+      const [year, monthNumber] = month.split('-').map(Number);
+      const day = Math.min(dueDay, new Date(Date.UTC(year, monthNumber, 0)).getUTCDate());
+      const dueDate = `${month}-${String(day).padStart(2, '0')}`;
+      if (dueDate <= today) {
+        for (const unitNumber of expense.levyUnitNumbers) {
+          const id = `recurring-${expense.id}-${unitNumber}-${month}`;
+          const deletedSet = new Set(db.deletedCollectionIds || []);
+          if (existing.has(id) || deletedSet.has(id)) continue;
+          const apt = db.apartments.find(a => String(a.unitNumber) === String(unitNumber));
+          db.collections.push({
+            id, apartmentId: apt?.id || '', unitNumber: String(unitNumber),
+            ownerName: apt?.ownerName || '', monthYear: month, amount,
+            status: 'معلق', paymentDate: '', paymentMethod: '', receiptNumber: '',
+            notes: `التزام شهري: ${expense.title}`, isSpecialLevy: true,
+            isRecurringLevy: true, dueDate, levyTitle: expense.title,
+            ...(expense.levyPlanId ? { levyPlanId: expense.levyPlanId } : { expenseId: expense.legacyExpenseId || expense.id }), createdAt: today
+          });
+          existing.add(id);
+          added = true;
+        }
+      }
+      const next = new Date(Date.UTC(year, monthNumber, 1));
+      month = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
+    }
+  }
+  return added;
+}
+
+// Older receipt submissions did not identify their target. Treat approved
+// legacy submissions as monthly maintenance payments, never as special levies.
+function reconcileApprovedMonthlyPayments(db) {
+  if (!Array.isArray(db.paymentSubmissions) || !Array.isArray(db.collections)) return false;
+  let changed = false;
+  for (const submission of db.paymentSubmissions) {
+    if (!['مقبول', 'تم الاعتماد'].includes(submission.status)) continue;
+    const month = canonicalMonthYear(submission.monthYear);
+    if (!month || month < maintenanceStartMonth(db)) continue;
+    // Linked submissions have already been applied. Preserve later admin reversals.
+    if (submission.collectionId && db.collections.some(c => String(c.id) === String(submission.collectionId))) continue;
+    let item = submission.collectionId
+      ? db.collections.find(c => String(c.id) === String(submission.collectionId))
+      : db.collections.find(c => !c.isSpecialLevy && String(c.unitNumber) === String(submission.unitNumber) && canonicalMonthYear(c.monthYear) === month);
+    if (!item) {
+      const apt = db.apartments.find(a => String(a.unitNumber) === String(submission.unitNumber));
+      if (!apt || Number(submission.amount) !== Number(apt.monthlyFee || DEFAULT_MONTHLY_FEE)) continue;
+      const id = `col-${month}-${submission.unitNumber}`;
+      db.deletedCollectionIds = (db.deletedCollectionIds || []).filter(deletedId => deletedId !== id);
+      item = {
+        id, apartmentId: apt.id, unitNumber: String(apt.unitNumber), ownerName: apt.ownerName,
+        monthYear: month, amount: Number(apt.monthlyFee || DEFAULT_MONTHLY_FEE),
+        status: 'معلق', paymentDate: '', paymentMethod: '', receiptNumber: '', notes: ''
+      };
+      db.collections.push(item);
+      changed = true;
+    }
+    if (item.isSpecialLevy || Number(item.amount) !== Number(submission.amount)) continue;
+    if (item.status !== 'تم الدفع') {
+      item.status = 'تم الدفع';
+      item.paymentDate = submission.submittedAt ? String(submission.submittedAt).slice(0, 10) : new Date().toISOString().slice(0, 10);
+      item.paymentMethod = submission.paymentMethod || 'تحويل بنكي';
+      item.receiptNumber = item.receiptNumber || `REC-${month.replace('-', '')}-${submission.unitNumber}`;
+      item.notes = `تم السداد واعتماد الإيصال (${submission.id})`;
+      changed = true;
+    }
+    if (submission.collectionId !== item.id) {
+      submission.collectionId = item.id;
+      submission.collectionTitle = item.isSpecialLevy
+        ? `${item.levyTitle || 'التزام خاص'} - ${month}`
+        : `الاشتراك الشهري - ${month}`;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function removeOrphanedUnpaidLevies(db) {
+  if (!Array.isArray(db.expenses) || !Array.isArray(db.collections)) return false;
+  const expenseIds = new Set(db.expenses.map(expense => String(expense.id)));
+  const removed = db.collections.filter(item => item.isSpecialLevy
+    && item.expenseId
+    && !expenseIds.has(String(item.expenseId))
+    && item.status !== 'تم الدفع');
+  if (!removed.length) return false;
+
+  const removedIds = new Set(removed.map(item => String(item.id)));
+  db.collections = db.collections.filter(item => !removedIds.has(String(item.id)));
+  db.deletedCollectionIds = db.deletedCollectionIds || [];
+  for (const id of removedIds) {
+    if (!db.deletedCollectionIds.includes(id)) db.deletedCollectionIds.push(id);
+  }
+  db.paymentSubmissions = (db.paymentSubmissions || []).filter(submission =>
+    !removedIds.has(String(submission.collectionId || '')) || ['مقبول', 'مرفوض'].includes(submission.status)
+  );
+  return true;
+}
+
+// Merge legacy Arabic month labels with their YYYY-MM counterparts. A recorded
+// payment wins over an unpaid duplicate so the cleanup never erases payment history.
+function reconcileLegacyCollectionMonths(db) {
+  if (!Array.isArray(db.collections)) return false;
+
+  const groups = new Map();
+  for (const collection of db.collections) {
+    if (collection.isSpecialLevy) continue;
+    const month = canonicalMonthYear(collection.monthYear);
+    if (!month) continue;
+
+    const key = `${String(collection.unitNumber)}|${month}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ collection, month });
+  }
+
+  let changed = false;
+  const winnerForKey = new Map();
+  for (const [key, entries] of groups) {
+    const paid = entries.filter(({ collection }) =>
+      collection.status === 'تم الدفع' || Boolean(collection.paymentDate) || Boolean(collection.receiptNumber)
+    );
+    const winnerEntry = paid[0] || entries.find(({ collection, month }) => collection.monthYear === month) || entries[0];
+    const winner = winnerEntry.collection;
+
+    // Keep useful payment and apartment metadata when merging duplicate rows.
+    for (const { collection } of entries) {
+      if (collection === winner) continue;
+      for (const field of ['apartmentId', 'ownerName', 'paymentDate', 'paymentMethod', 'receiptNumber', 'notes']) {
+        if ((winner[field] === undefined || winner[field] === null || winner[field] === '') && collection[field]) {
+          winner[field] = collection[field];
+        }
+      }
+    }
+
+    if (winner.monthYear !== winnerEntry.month) {
+      winner.monthYear = winnerEntry.month;
+      changed = true;
+    }
+    if (entries.length > 1) changed = true;
+    winnerForKey.set(key, winner);
+  }
+
+  if (changed) {
+    const kept = [];
+    const emitted = new Set();
+    for (const collection of db.collections) {
+      if (collection.isSpecialLevy) {
+        kept.push(collection);
+        continue;
+      }
+      const month = canonicalMonthYear(collection.monthYear);
+      if (!month) {
+        kept.push(collection);
+        continue;
+      }
+      const key = `${String(collection.unitNumber)}|${month}`;
+      const winner = winnerForKey.get(key);
+      if (collection !== winner || emitted.has(key)) continue;
+      collection.monthYear = month;
+      emitted.add(key);
+      kept.push(collection);
+    }
+    db.collections = kept;
+  }
+
+  return changed;
+}
+
 // Helper: Ensure collections exist for a given month/year
 function ensureMonthCollections(db, monthYear) {
+  if (monthYear < maintenanceStartMonth(db)) return;
   if (!db.deletedCollectionIds) db.deletedCollectionIds = [];
   const deletedSet = new Set(db.deletedCollectionIds);
 
-  const existingForMonth = db.collections.filter(c => c.monthYear === monthYear);
+  const existingForMonth = db.collections.filter(c => canonicalMonthYear(c.monthYear) === monthYear);
   const existingAptIds = new Set(existingForMonth.map(c => c.apartmentId));
+  const existingUnitNumbers = new Set(existingForMonth.map(c => String(c.unitNumber)));
 
   let addedCount = 0;
   db.apartments.forEach(apt => {
     const colId = `col-${monthYear}-${apt.unitNumber}`;
-    if (!existingAptIds.has(apt.id) && !deletedSet.has(colId)) {
+    if (!existingAptIds.has(apt.id) && !existingUnitNumbers.has(String(apt.unitNumber)) && !deletedSet.has(colId)) {
       db.collections.push({
         id: colId,
         apartmentId: apt.id,
         unitNumber: apt.unitNumber,
         ownerName: apt.ownerName,
         monthYear: monthYear,
-        amount: apt.monthlyFee || 500,
+        amount: apt.monthlyFee || DEFAULT_MONTHLY_FEE,
         status: 'معلق',
         paymentDate: '',
         paymentMethod: '',
@@ -161,16 +380,18 @@ function ensureMonthCollections(db, monthYear) {
 app.get('/api/dashboard/stats', (req, res) => {
   const month = req.query.month || new Date().toISOString().slice(0, 7);
   const db = readData();
+  const firstMonth = maintenanceStartMonth(db);
 
   let monthCollections = [];
   let monthExpenses = [];
 
   if (month === 'all') {
-    monthCollections = db.collections;
+    monthCollections = db.collections.filter(c => c.isSpecialLevy || canonicalMonthYear(c.monthYear) >= firstMonth);
     monthExpenses = db.expenses;
   } else {
-    ensureMonthCollections(db, month);
-    monthCollections = db.collections.filter(c => c.monthYear === month);
+    if (month >= firstMonth) ensureMonthCollections(db, month);
+    monthCollections = db.collections.filter(c => canonicalMonthYear(c.monthYear) === month
+      && (c.isSpecialLevy || month >= firstMonth));
     monthExpenses = db.expenses.filter(e => e.date && e.date.startsWith(month));
   }
 
@@ -179,22 +400,57 @@ app.get('/api/dashboard/stats', (req, res) => {
     .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
   const totalExpensesCurrentMonth = monthExpenses
+    .filter(e => !e.isLevy)
     .reduce((sum, e) => sum + (Number(e.cost) || 0), 0);
 
   // All-time calculation for Treasury Balance
   const totalAllTimeCollections = db.collections
-    .filter(c => c.status === 'تم الدفع')
+    .filter(c => c.status === 'تم الدفع' && (c.isSpecialLevy || canonicalMonthYear(c.monthYear) >= firstMonth))
     .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
 
   const totalAllTimeExpenses = db.expenses
+    .filter(e => !e.isLevy)
     .reduce((sum, e) => sum + (Number(e.cost) || 0), 0);
 
   const initialTreasury = Number(db.buildingInfo.treasuryInitial) || 0;
   const treasuryBalance = initialTreasury + totalAllTimeCollections - totalAllTimeExpenses;
 
-  const paidCount = monthCollections.filter(c => c.status === 'تم الدفع').length;
-  const unpaidCount = monthCollections.filter(c => c.status === 'معلق').length;
+  const activeUnitNumbers = new Set(db.apartments.map(a => String(a.unitNumber)));
+  const distinctUnits = items => new Set(items.map(c => String(c.unitNumber)).filter(unit => activeUnitNumbers.has(unit))).size;
+  const paidCount = distinctUnits(monthCollections.filter(c => c.status === 'تم الدفع' && !c.isSpecialLevy));
+  const unpaidCount = distinctUnits(monthCollections.filter(c => c.status === 'معلق'));
   const totalUnits = db.apartments.length;
+
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const oneMonthAgoDate = new Date(now.getFullYear(), now.getMonth() - 1, now.getDate());
+  const oneMonthAgo = `${oneMonthAgoDate.getFullYear()}-${String(oneMonthAgoDate.getMonth() + 1).padStart(2, '0')}-${String(oneMonthAgoDate.getDate()).padStart(2, '0')}`;
+  const overdueByUnit = new Map();
+  for (const item of db.collections.filter(c => c.status === 'معلق')) {
+    const itemMonth = canonicalMonthYear(item.monthYear);
+    if (!item.isSpecialLevy && itemMonth < firstMonth) continue;
+    const monthEnd = itemMonth ? new Date(`${itemMonth}-01T00:00:00`) : null;
+    if (monthEnd) monthEnd.setMonth(monthEnd.getMonth() + 1, 0);
+    const inferredDueDate = item.dueDate || (item.isSpecialLevy ? item.createdAt : '') || (monthEnd ? `${itemMonth}-${String(monthEnd.getDate()).padStart(2, '0')}` : '');
+    if (!inferredDueDate || inferredDueDate >= oneMonthAgo || inferredDueDate > today) continue;
+    const unitNumber = String(item.unitNumber || '');
+    if (!unitNumber) continue;
+    const apt = db.apartments.find(a => String(a.unitNumber) === unitNumber);
+    if (!apt) continue;
+    if (!overdueByUnit.has(unitNumber)) {
+      overdueByUnit.set(unitNumber, {
+        unitNumber,
+        ownerName: apt?.ownerName || item.ownerName || '',
+        overdueItemsCount: 0,
+        oldestDueDate: inferredDueDate
+      });
+    }
+    const unit = overdueByUnit.get(unitNumber);
+    unit.overdueItemsCount++;
+    if (inferredDueDate < unit.oldestDueDate) unit.oldestDueDate = inferredDueDate;
+  }
+  const overOneMonthOverdueApartments = Array.from(overdueByUnit.values())
+    .sort((a, b) => Number(a.unitNumber) - Number(b.unitNumber));
 
   res.json({
     month,
@@ -205,6 +461,8 @@ app.get('/api/dashboard/stats', (req, res) => {
       treasuryBalance,
       paidCount,
       unpaidCount,
+      overOneMonthOverdueCount: overOneMonthOverdueApartments.length,
+      overOneMonthOverdueApartments,
       totalUnits,
       collectionRate: totalUnits > 0 ? Math.round((paidCount / totalUnits) * 100) : 0
     }
@@ -241,7 +499,7 @@ app.post('/api/apartments', (req, res) => {
     phone: phone || '',
     tenantName: tenantName || '',
     tenantPhone: tenantPhone || '',
-    monthlyFee: Number(monthlyFee) || 500,
+    monthlyFee: Number(monthlyFee) || DEFAULT_MONTHLY_FEE,
     notes: notes || ''
   };
 
@@ -286,7 +544,7 @@ app.post('/api/apartments/bulk', (req, res) => {
       phone: String(item?.phone ?? ''),
       tenantName: String(item?.tenantName ?? ''),
       tenantPhone: String(item?.tenantPhone ?? ''),
-      monthlyFee: Number(item?.monthlyFee) || 500,
+      monthlyFee: Number(item?.monthlyFee) || DEFAULT_MONTHLY_FEE,
       notes: String(item?.notes ?? '')
     };
 
@@ -374,16 +632,22 @@ app.get('/api/collections', (req, res) => {
   const month = req.query.month || new Date().toISOString().slice(0, 7);
   const status = req.query.status;
   const search = req.query.search;
+  const type = req.query.type || 'monthly';
 
   const db = readData();
+  const firstMonth = maintenanceStartMonth(db);
   let filtered = [];
 
   if (month === 'all') {
-    filtered = [...db.collections];
+    filtered = db.collections.filter(c => c.isSpecialLevy || canonicalMonthYear(c.monthYear) >= firstMonth);
   } else {
-    ensureMonthCollections(db, month);
-    filtered = db.collections.filter(c => c.monthYear === month);
+    if (month >= firstMonth) ensureMonthCollections(db, month);
+    filtered = db.collections.filter(c => canonicalMonthYear(c.monthYear) === month
+      && (c.isSpecialLevy || month >= firstMonth));
   }
+
+  if (type === 'monthly') filtered = filtered.filter(c => !c.isSpecialLevy);
+  else if (type === 'special') filtered = filtered.filter(c => c.isSpecialLevy);
 
   if (status && status !== 'الكل') {
     filtered = filtered.filter(c => c.status === status);
@@ -401,6 +665,7 @@ app.get('/api/collections', (req, res) => {
 
   res.json({
     month,
+    type,
     collections: filtered
   });
 });
@@ -413,11 +678,24 @@ app.post('/api/collections/pay', (req, res) => {
   if (id) {
     collectionItem = db.collections.find(c => c.id === id);
   } else if (monthYear && unitNumber) {
-    collectionItem = db.collections.find(c => c.monthYear === monthYear && c.unitNumber === String(unitNumber));
+    collectionItem = db.collections.find(c => canonicalMonthYear(c.monthYear) === canonicalMonthYear(monthYear) && c.unitNumber === String(unitNumber));
   }
 
   if (!collectionItem) {
     return res.status(404).json({ error: 'سجل التحصيل غير موجود' });
+  }
+  if (!collectionItem.isSpecialLevy && canonicalMonthYear(collectionItem.monthYear) < maintenanceStartMonth(db)) {
+    return res.status(404).json({ error: 'الاشتراك الشهري خارج فترة التحصيل المعتمدة' });
+  }
+
+  if (collectionItem.status === 'تم الدفع') {
+    return res.status(409).json({ error: 'هذا الالتزام مسجل كمدفوع بالفعل' });
+  }
+  if (amount !== undefined && amount !== null && String(amount).trim() !== '') {
+    const enteredAmount = Number(amount);
+    if (!Number.isFinite(enteredAmount) || enteredAmount !== Number(collectionItem.amount)) {
+      return res.status(400).json({ error: `يجب سداد قيمة الالتزام كاملة (${collectionItem.amount} ج.م). السداد الجزئي غير متاح` });
+    }
   }
 
   const dateStr = new Date().toISOString().slice(0, 10);
@@ -428,24 +706,41 @@ app.post('/api/collections/pay', (req, res) => {
   collectionItem.paymentMethod = paymentMethod || 'كاش';
   collectionItem.receiptNumber = collectionItem.receiptNumber || `REC-${monthClean}-${collectionItem.unitNumber}`;
   collectionItem.notes = notes !== undefined ? notes : collectionItem.notes;
-  if (amount) collectionItem.amount = Number(amount);
+  collectionItem.paymentSubmissionId = null;
 
-  writeData(db);
+  if (!writeData(db)) return res.status(500).json({ error: 'تعذر حفظ السداد' });
   res.json({ success: true, collection: collectionItem });
 });
 
 app.post('/api/collections/unpay', (req, res) => {
-  const { id } = req.body;
+  const { id, reason } = req.body;
   const db = readData();
 
   const item = db.collections.find(c => c.id === id);
   if (!item) return res.status(404).json({ error: 'السجل غير موجود' });
+  if (!item.isSpecialLevy && canonicalMonthYear(item.monthYear) < maintenanceStartMonth(db)) {
+    return res.status(404).json({ error: 'الاشتراك الشهري خارج فترة التحصيل المعتمدة' });
+  }
+
+  const acceptedSubmission = (db.paymentSubmissions || []).find(s =>
+    String(s.collectionId || '') === String(item.id) && ['مقبول', 'تم الاعتماد'].includes(s.status));
+  if (acceptedSubmission && !String(reason || '').trim()) {
+    return res.status(400).json({ error: 'اكتب سبب إلغاء اعتماد الإيصال' });
+  }
 
   item.status = 'معلق';
   item.paymentDate = '';
   item.paymentMethod = '';
+  item.receiptNumber = '';
+  item.paymentSubmissionId = null;
+  if (acceptedSubmission) {
+    acceptedSubmission.status = 'مرفوض';
+    acceptedSubmission.rejectionReason = String(reason).trim();
+    acceptedSubmission.reviewedAt = new Date().toISOString();
+    item.notes = `تم رفض إيصال السداد (${acceptedSubmission.id}): ${acceptedSubmission.rejectionReason}`;
+  }
 
-  writeData(db);
+  if (!writeData(db)) return res.status(500).json({ error: 'تعذر حفظ التغييرات' });
   res.json({ success: true, collection: item });
 });
 
@@ -453,24 +748,21 @@ app.delete('/api/collections/:id', (req, res) => {
   const db = readData();
   const targetId = req.params.id;
   if (!db.deletedCollectionIds) db.deletedCollectionIds = [];
+  const target = (db.collections || []).find(c => String(c.id) === String(targetId));
+  if (!target) return res.status(404).json({ success: false, error: 'سجل التحصيل غير موجود أو تم حذفه بالفعل' });
 
-  const initialLen = db.collections ? db.collections.length : 0;
-
-  if (db.collections) {
-    db.collections = db.collections.filter(c => c.id !== targetId);
-    if (!db.deletedCollectionIds.includes(targetId)) {
-      db.deletedCollectionIds.push(targetId);
-    }
-    if (db.paymentSubmissions) {
-      db.paymentSubmissions = db.paymentSubmissions.filter(s => {
-        const matchesCollectionId = s.collectionId && s.collectionId === targetId;
-        return !matchesCollectionId;
-      });
-    }
-    writeData(db);
+  const monthlySuppressionId = target.isSpecialLevy
+    ? null
+    : `col-${canonicalMonthYear(target.monthYear)}-${target.unitNumber}`;
+  for (const suppressionId of [String(targetId), monthlySuppressionId].filter(Boolean)) {
+    if (!db.deletedCollectionIds.includes(suppressionId)) db.deletedCollectionIds.push(suppressionId);
   }
-  const remaining = db.collections ? db.collections.length : 0;
-  res.json({ success: true, deleted: remaining < initialLen, remaining });
+  db.collections = db.collections.filter(c => String(c.id) !== String(targetId));
+  if (db.paymentSubmissions) {
+    db.paymentSubmissions = db.paymentSubmissions.filter(s => String(s.collectionId || '') !== String(targetId));
+  }
+  if (!writeData(db)) return res.status(500).json({ success: false, error: 'تعذر حفظ حذف سجل التحصيل' });
+  res.json({ success: true, deleted: true, remaining: db.collections.length });
 });
 
 function clearDataByMode(mode) {
@@ -517,7 +809,7 @@ function clearDataByMode(mode) {
   }
 
   const currentMonth = new Date().toISOString().slice(0, 7);
-  db.collections = (db.collections || []).filter(c => c.monthYear !== currentMonth);
+  db.collections = (db.collections || []).filter(c => canonicalMonthYear(c.monthYear) !== currentMonth);
   db.expenses = (db.expenses || []).filter(e => !e.date || !e.date.startsWith(currentMonth));
   db.paymentSubmissions = (db.paymentSubmissions || []).filter(s => s.monthYear !== currentMonth);
   writeData(db);
@@ -536,7 +828,7 @@ app.get('/api/expenses', (req, res) => {
   const { category, status, search, startDate, endDate } = req.query;
   const db = readData();
 
-  let list = [...db.expenses];
+  let list = db.expenses.filter(e => !e.isLevy);
 
   if (category && category !== 'الكل') {
     list = list.filter(e => e.category === category);
@@ -565,6 +857,34 @@ app.get('/api/expenses', (req, res) => {
   list.sort((a, b) => new Date(b.date) - new Date(a.date));
 
   res.json(list);
+});
+
+app.get('/api/levy-plans', (req, res) => {
+  const db = readData();
+  const plans = [
+    ...(db.levyPlans || []),
+    ...db.expenses.filter(expense => expense.isRecurringLevy).map(expense => ({
+      id: expense.id, title: expense.title, amountPerUnit: expense.levyAmountPerUnit,
+      unitNumbers: expense.levyUnitNumbers || [], startMonth: expense.recurringStartMonth,
+      active: !expense.levyPlanInactive, createdAt: expense.date, legacy: true
+    }))
+  ];
+  res.json(plans.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))));
+});
+
+app.post('/api/levy-plans/:id/deactivate', (req, res) => {
+  const db = readData();
+  let plan = (db.levyPlans || []).find(item => String(item.id) === String(req.params.id));
+  if (!plan) {
+    plan = db.expenses.find(item => String(item.id) === String(req.params.id) && item.isRecurringLevy);
+    if (plan) plan.levyPlanInactive = true;
+  } else {
+    plan.active = false;
+    plan.endedAt = new Date().toISOString().slice(0, 10);
+  }
+  if (!plan) return res.status(404).json({ error: 'Levy plan not found' });
+  if (!writeData(db)) return res.status(500).json({ error: 'Could not save plan' });
+  res.json({ success: true, plan });
 });
 
 // Dynamic Expense Categories API
@@ -615,7 +935,7 @@ app.delete('/api/expense-categories/:name', (req, res) => {
 
 app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
   const db = readData();
-  const { title, category, cost, date, contractor, status, notes, receiptUrl, collectFromOwners, levyAmountPerUnit, levyTarget, selectedUnits } = req.body;
+  const { title, category, cost, date, contractor, status, notes, receiptUrl, collectFromOwners, levyAmountPerUnit, levyTarget, selectedUnits, recurringMonthly, levyDueDay } = req.body;
 
   if (!title || !cost) {
     return res.status(400).json({ error: 'يرجى إدخال بيان المصروف والتكلفة' });
@@ -628,6 +948,21 @@ app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
 
   const numericCost = Number(cost);
 
+  let unitList = [];
+  if (selectedUnits) {
+    unitList = Array.isArray(selectedUnits) ? selectedUnits : String(selectedUnits).split(',').map(s => s.trim()).filter(Boolean);
+  }
+  const selectedTargets = unitList.length > 0 && !unitList.includes('all')
+    ? db.apartments.filter(a => unitList.includes(String(a.unitNumber)))
+    : (levyTarget && levyTarget !== 'all' ? db.apartments.filter(a => String(a.unitNumber) === String(levyTarget)) : db.apartments);
+  if ((collectFromOwners === 'true' || collectFromOwners === true) && selectedTargets.length === 0) {
+    return res.status(400).json({ error: 'اختر شقة واحدة على الأقل لتحميلها الالتزام' });
+  }
+  const calculatedPerUnit = Number(levyAmountPerUnit) > 0
+    ? Number(levyAmountPerUnit)
+    : Math.ceil(numericCost / (selectedTargets.length || 1));
+  const isRecurring = (collectFromOwners === 'true' || collectFromOwners === true) && (recurringMonthly === 'true' || recurringMonthly === true);
+
   const newExpense = {
     id: `exp-${Date.now()}`,
     title,
@@ -638,28 +973,42 @@ app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
     receiptUrl: finalReceiptUrl,
     status: status || 'تم التنفيذ',
     notes: notes || '',
-    isLevy: collectFromOwners === 'true' || collectFromOwners === true
+    isLevy: collectFromOwners === 'true' || collectFromOwners === true,
+    ...(isRecurring ? {
+      isRecurringLevy: true,
+      levyAmountPerUnit: calculatedPerUnit,
+      levyUnitNumbers: selectedTargets.map(a => String(a.unitNumber)),
+      levyDueDay: Math.min(31, Math.max(1, Number(levyDueDay) || 1)),
+      recurringStartMonth: (date || new Date().toISOString().slice(0, 10)).slice(0, 7)
+    } : {})
   };
 
-  db.expenses.push(newExpense);
+  // A one-time owner levy is a receivable, not a building expense. Store only
+  // the per-apartment obligations until owners actually pay them; paid rows
+  // then increase the treasury through the collections balance calculation.
+  const isOwnerLevy = collectFromOwners === 'true' || collectFromOwners === true;
+  const recordAsExpense = !isOwnerLevy;
+  if (recordAsExpense) db.expenses.push(newExpense);
 
-  if (collectFromOwners === 'true' || collectFromOwners === true) {
-    let targets = db.apartments;
+  let levyPlan = null;
+  if (isOwnerLevy && isRecurring) {
+    db.levyPlans = Array.isArray(db.levyPlans) ? db.levyPlans : [];
+    levyPlan = {
+      id: `levy-plan-${Date.now()}`,
+      title,
+      category: category || 'ØµÙŠØ§Ù†Ø© Ø¹Ø§Ù…Ø©',
+      amountPerUnit: calculatedPerUnit,
+      unitNumbers: selectedTargets.map(a => String(a.unitNumber)),
+      dueDay: Math.min(31, Math.max(1, Number(levyDueDay) || 1)),
+      startMonth: (date || new Date().toISOString().slice(0, 10)).slice(0, 7),
+      createdAt: date || new Date().toISOString().slice(0, 10),
+      active: true
+    };
+    db.levyPlans.push(levyPlan);
+  }
 
-    let unitList = [];
-    if (selectedUnits) {
-      if (Array.isArray(selectedUnits)) {
-        unitList = selectedUnits;
-      } else if (typeof selectedUnits === 'string') {
-        unitList = selectedUnits.split(',').map(s => s.trim()).filter(Boolean);
-      }
-    }
-
-    if (unitList.length > 0 && !unitList.includes('all')) {
-      targets = db.apartments.filter(a => unitList.includes(a.unitNumber));
-    } else if (levyTarget && levyTarget !== 'all') {
-      targets = db.apartments.filter(a => a.unitNumber === String(levyTarget));
-    }
+  if (isOwnerLevy && !isRecurring) {
+    const targets = selectedTargets;
 
     const calculatedPerUnit = (Number(levyAmountPerUnit) > 0)
       ? Number(levyAmountPerUnit)
@@ -684,14 +1033,16 @@ app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
         notes: `التزام خاص: ${title}`,
         isSpecialLevy: true,
         levyTitle: title,
-        expenseId: newExpense.id,
         createdAt: dateStr
       });
     });
   }
 
-  writeData(db);
-  res.status(201).json(newExpense);
+  if (!writeData(db)) return res.status(500).json({ error: 'تعذر حفظ السجل' });
+  res.status(201).json(recordAsExpense
+    ? newExpense
+    : { success: true, type: isRecurring ? 'owner-obligation-plan' : 'owner-obligation', title,
+      obligationsCreated: isRecurring ? 0 : selectedTargets.length, planId: levyPlan?.id || null });
 });
 
 app.put('/api/expenses/:id', upload.single('receiptImage'), (req, res) => {
@@ -725,9 +1076,22 @@ app.put('/api/expenses/:id', upload.single('receiptImage'), (req, res) => {
 
 app.delete('/api/expenses/:id', (req, res) => {
   const db = readData();
-  db.expenses = db.expenses.filter(e => e.id !== req.params.id);
-  writeData(db);
-  res.json({ success: true });
+  const expense = db.expenses.find(e => String(e.id) === String(req.params.id));
+  if (!expense) return res.status(404).json({ success: false, error: 'سجل الصيانة غير موجود أو تم حذفه بالفعل' });
+  const removedLevyIds = (db.collections || [])
+    .filter(c => String(c.expenseId || '') === String(expense.id) && c.status !== 'تم الدفع')
+    .map(c => String(c.id));
+  db.collections = (db.collections || []).filter(c => !removedLevyIds.includes(String(c.id)));
+  db.deletedCollectionIds = db.deletedCollectionIds || [];
+  for (const id of removedLevyIds) {
+    if (!db.deletedCollectionIds.includes(id)) db.deletedCollectionIds.push(id);
+  }
+  db.paymentSubmissions = (db.paymentSubmissions || []).filter(s =>
+    !removedLevyIds.includes(String(s.collectionId || '')) || ['مقبول', 'مرفوض'].includes(s.status)
+  );
+  db.expenses = db.expenses.filter(e => String(e.id) !== String(expense.id));
+  if (!writeData(db)) return res.status(500).json({ success: false, error: 'تعذر حفظ حذف سجل الصيانة' });
+  res.json({ success: true, removedPendingLevies: removedLevyIds.length });
 });
 
 // 5. Single Receipt API Details
@@ -735,6 +1099,9 @@ app.get('/api/receipt/:collectionId', (req, res) => {
   const db = readData();
   const col = db.collections.find(c => c.id === req.params.collectionId);
   if (!col) return res.status(404).json({ error: 'إيصال غير موجود' });
+  if (!col.isSpecialLevy && canonicalMonthYear(col.monthYear) < maintenanceStartMonth(db)) {
+    return res.status(404).json({ error: 'الاشتراك الشهري خارج فترة التحصيل المعتمدة' });
+  }
 
   const apt = db.apartments.find(a => a.id === col.apartmentId) || {};
 
@@ -749,13 +1116,15 @@ app.get('/api/receipt/:collectionId', (req, res) => {
 app.get('/api/export/collections/csv', (req, res) => {
   const month = req.query.month || new Date().toISOString().slice(0, 7);
   const db = readData();
+  const firstMonth = maintenanceStartMonth(db);
 
   let monthCollections = [];
   if (month === 'all') {
-    monthCollections = [...db.collections];
+    monthCollections = db.collections.filter(c => c.isSpecialLevy || canonicalMonthYear(c.monthYear) >= firstMonth);
   } else {
-    ensureMonthCollections(db, month);
-    monthCollections = db.collections.filter(c => c.monthYear === month);
+    if (month >= firstMonth) ensureMonthCollections(db, month);
+    monthCollections = db.collections.filter(c => canonicalMonthYear(c.monthYear) === month
+      && (c.isSpecialLevy || month >= firstMonth));
   }
 
   let csvContent = '\uFEFF';
@@ -778,22 +1147,32 @@ app.get('/api/reports/unit-statement', (req, res) => {
 
   let apt = db.apartments.find(a => String(a.unitNumber) === String(unitNumber));
   if (!apt) {
-    apt = { id: `apt-${unitNumber}`, unitNumber: String(unitNumber), floor: 1, ownerName: `ساكن شقة (${unitNumber})`, monthlyFee: 500 };
+    apt = { id: `apt-${unitNumber}`, unitNumber: String(unitNumber), floor: 1, ownerName: `ساكن شقة (${unitNumber})`, monthlyFee: DEFAULT_MONTHLY_FEE };
   }
 
+  const startMonth = canonicalMonthYear(db.buildingInfo?.maintenanceStartMonth) || '2026-08';
   const now = new Date();
-  for (let i = -5; i <= 0; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const m = d.toISOString().slice(0, 7);
-    ensureMonthCollections(db, m);
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  for (let month = startMonth; month <= currentMonth;) {
+    ensureMonthCollections(db, month);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const next = new Date(Date.UTC(year, monthNumber, 1));
+    month = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
   const unitCollections = (db.collections || [])
-    .filter(c => String(c.unitNumber) === String(unitNumber))
-    .sort((a, b) => b.monthYear.localeCompare(a.monthYear));
+    .filter(c => {
+      const month = canonicalMonthYear(c.monthYear);
+      return String(c.unitNumber) === String(unitNumber) && month >= startMonth && month <= currentMonth;
+    })
+    .sort((a, b) => canonicalMonthYear(b.monthYear).localeCompare(canonicalMonthYear(a.monthYear)));
 
   const unitSubmissions = (db.paymentSubmissions || [])
-    .filter(s => String(s.unitNumber) === String(unitNumber));
+    .filter(s => {
+      if (String(s.unitNumber) !== String(unitNumber)) return false;
+      const linkedCollection = db.collections.find(c => String(c.id) === String(s.collectionId || ''));
+      return linkedCollection?.isSpecialLevy || canonicalMonthYear(s.monthYear) >= startMonth;
+    });
 
   const totalPaid = unitCollections.filter(c => c.status === 'تم الدفع').reduce((sum, c) => sum + Number(c.amount || 0), 0);
   const totalArrears = unitCollections.filter(c => c.status === 'معلق').reduce((sum, c) => sum + Number(c.amount || 0), 0);
@@ -810,7 +1189,7 @@ app.get('/api/reports/unit-statement', (req, res) => {
       totalArrears,
       paidCount,
       arrearsCount,
-      monthlyFee: apt.monthlyFee || 500,
+      monthlyFee: apt.monthlyFee || DEFAULT_MONTHLY_FEE,
       generatedAt: new Date().toLocaleDateString('ar-EG')
     }
   });
@@ -936,7 +1315,7 @@ app.post('/api/auth/login', (req, res) => {
 // Submit Payment Proof (Resident)
 app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res) => {
   const db = readData();
-  let { unitNumber, monthYear, amount, paymentMethod, userId } = req.body;
+  let { unitNumber, monthYear, amount, paymentMethod, userId, collectionId } = req.body;
 
   if (!unitNumber && userId) {
     const user = (db.users || []).find(u => u.id === userId);
@@ -962,7 +1341,7 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
       phone: user?.phone || '',
       tenantName: user?.tenantName || '',
       tenantPhone: user?.tenantPhone || '',
-      monthlyFee: Number(user?.monthlyFee) || 500,
+      monthlyFee: Number(user?.monthlyFee) || DEFAULT_MONTHLY_FEE,
       notes: user?.notes || ''
     };
 
@@ -970,6 +1349,29 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
     if (db.buildingInfo && typeof db.buildingInfo.totalUnits === 'number') {
       db.buildingInfo.totalUnits = db.apartments.length;
     }
+  }
+
+  const normalizedMonth = canonicalMonthYear(monthYear);
+  const paymentAmount = Number(amount);
+  if (!collectionId) {
+    return res.status(400).json({ error: 'اختر الالتزام المستحق الذي تريد إرسال إيصال سداده' });
+  }
+  let targetCollection = null;
+  if (collectionId) {
+    targetCollection = db.collections.find(c => String(c.id) === String(collectionId)
+      && String(c.unitNumber) === String(unitNumber)
+      && canonicalMonthYear(c.monthYear) === normalizedMonth
+      && c.status !== 'تم الدفع');
+    if (!targetCollection) return res.status(404).json({ error: 'الالتزام المحدد غير موجود أو تم سداده بالفعل' });
+    if (paymentAmount !== Number(targetCollection.amount)) {
+      return res.status(400).json({ error: `يجب أن يساوي المبلغ قيمة الالتزام المحدد (${targetCollection.amount} ج.م)` });
+    }
+    const duplicateSubmission = db.paymentSubmissions.some(s => String(s.collectionId || '') === String(collectionId)
+      && !['مقبول', 'مرفوض'].includes(s.status));
+    if (duplicateSubmission) return res.status(409).json({ error: 'يوجد إيصال قيد المراجعة لهذا الالتزام بالفعل' });
+  }
+  if (normalizedMonth && normalizedMonth < maintenanceStartMonth(db) && !targetCollection?.isSpecialLevy) {
+    return res.status(400).json({ error: 'لا يمكن رفع إيصال لاشتراك شهري قبل بداية التحصيل المعتمدة' });
   }
 
   let proofImageUrl = '';
@@ -989,17 +1391,21 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
     unitNumber: String(unitNumber),
     ownerName: apt.ownerName,
     monthYear,
-    amount: Number(amount) || apt.monthlyFee || 500,
-    paymentMethod: paymentMethod || 'تحويل بنكي',
+    amount: paymentAmount || apt.monthlyFee || DEFAULT_MONTHLY_FEE,
+    collectionId: targetCollection?.id || null,
+    collectionTitle: targetCollection
+      ? `${targetCollection.levyTitle || 'الاشتراك الشهري'} - ${normalizedMonth}`
+      : `الاشتراك الشهري - ${normalizedMonth}`,
+    paymentMethod: paymentMethod || 'إيصال مرفق',
     proofImageUrl,
     status: 'قيد المراجعة',
     rejectionReason: '',
-    submittedAt: new Date().toLocaleString('ar-EG')
+    submittedAt: new Date().toISOString()
   };
 
   db.paymentSubmissions.push(newSub);
 
-  let colItem = db.collections.find(c => c.unitNumber === String(unitNumber) && c.monthYear === monthYear);
+  let colItem = targetCollection || db.collections.find(c => !c.isSpecialLevy && c.unitNumber === String(unitNumber) && canonicalMonthYear(c.monthYear) === normalizedMonth);
   if (!colItem) {
     colItem = {
       id: `col-${monthYear}-${unitNumber}`,
@@ -1007,7 +1413,7 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
       unitNumber: String(unitNumber),
       ownerName: apt.ownerName,
       monthYear,
-      amount: Number(amount) || apt.monthlyFee || 500,
+      amount: Number(amount) || apt.monthlyFee || DEFAULT_MONTHLY_FEE,
       status: 'معلق',
       paymentDate: '',
       paymentMethod: paymentMethod || 'تحويل بنكي',
@@ -1042,7 +1448,7 @@ app.post('/api/resident/update-profile', (req, res) => {
       phone: phone || '',
       tenantName: tenantName || '',
       tenantPhone: tenantPhone || '',
-      monthlyFee: 500,
+      monthlyFee: DEFAULT_MONTHLY_FEE,
       notes: notes || ''
     };
     db.apartments.push(apt);
@@ -1092,18 +1498,30 @@ app.get('/api/resident/my-status', (req, res) => {
   const db = readData();
   let apt = db.apartments.find(a => a.unitNumber === String(unitNumber));
   if (!apt) {
-    apt = { id: `apt-${unitNumber}`, unitNumber: String(unitNumber), floor: 1, ownerName: `ساكن شقة (${unitNumber})`, monthlyFee: 500 };
+    apt = { id: `apt-${unitNumber}`, unitNumber: String(unitNumber), floor: 1, ownerName: `ساكن شقة (${unitNumber})`, monthlyFee: DEFAULT_MONTHLY_FEE };
   }
 
+  const startMonth = canonicalMonthYear(db.buildingInfo?.maintenanceStartMonth) || '2026-08';
   const now = new Date();
-  for (let i = -5; i <= 0; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    const m = d.toISOString().slice(0, 7);
-    ensureMonthCollections(db, m);
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  for (let month = startMonth; month <= currentMonth;) {
+    ensureMonthCollections(db, month);
+    const [year, monthNumber] = month.split('-').map(Number);
+    const next = new Date(Date.UTC(year, monthNumber, 1));
+    month = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
-  const submissions = (db.paymentSubmissions || []).filter(s => s.unitNumber === String(unitNumber));
-  const collections = (db.collections || []).filter(c => c.unitNumber === String(unitNumber));
+  const submissions = (db.paymentSubmissions || []).filter(s => {
+    if (s.unitNumber !== String(unitNumber)) return false;
+    const linkedCollection = db.collections.find(c => String(c.id) === String(s.collectionId || ''));
+    return linkedCollection?.isSpecialLevy || canonicalMonthYear(s.monthYear) >= startMonth;
+  });
+  const collections = (db.collections || []).filter(c => {
+    if (String(c.unitNumber) !== String(unitNumber)) return false;
+    if (c.isSpecialLevy) return true;
+    const month = canonicalMonthYear(c.monthYear);
+    return month >= startMonth && month <= currentMonth;
+  });
 
   const totalPaid = collections.filter(c => c.status === 'تم الدفع').reduce((sum, c) => sum + Number(c.amount), 0);
   const totalPending = collections.filter(c => c.status === 'معلق').reduce((sum, c) => sum + Number(c.amount), 0);
@@ -1126,7 +1544,14 @@ app.get('/api/resident/my-status', (req, res) => {
 // Get Pending Submissions for Collector
 app.get('/api/collector/pending-submissions', (req, res) => {
   const db = readData();
-  const submissions = (db.paymentSubmissions || []).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
+  const submissions = (db.paymentSubmissions || []).map(submission => {
+    const collectionStatus = db.collections.find(c => String(c.id) === String(submission.collectionId))?.status || null;
+    const linkedCollection = db.collections.find(c => String(c.id) === String(submission.collectionId || ''));
+    const inBillingPeriod = linkedCollection?.isSpecialLevy || canonicalMonthYear(submission.monthYear) >= maintenanceStartMonth(db);
+    const requiresReversal = ['مقبول', 'تم الاعتماد'].includes(submission.status) && collectionStatus === 'معلق';
+    const isAwaitingReview = ['قيد المراجعة', 'pending'].includes(submission.status) && collectionStatus !== 'تم الدفع';
+    return { ...submission, collectionStatus, requiresReversal, reviewableByCollector: inBillingPeriod && (requiresReversal || isAwaitingReview) };
+  }).sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
   res.json(submissions);
 });
 
@@ -1145,46 +1570,84 @@ app.post('/api/collector/review-submission', (req, res) => {
     return res.status(404).json({ error: 'طلب السداد غير موجود' });
   }
 
-  submission.status = status;
-  if (status === 'مرفوض') {
-    submission.rejectionReason = rejectionReason || 'تم رفض الإيصال من قبل أمين الصندوق';
+  const isApproval = status === 'مقبول' || status === 'تم الاعتماد';
+  if (!isApproval && status !== 'مرفوض') return res.status(400).json({ error: 'حالة مراجعة غير صالحة' });
+  if (isApproval && !['قيد المراجعة', 'pending'].includes(submission.status)) {
+    return res.status(409).json({ error: 'لا يمكن اعتماد إيصال تمت مراجعته بالفعل' });
   }
 
-  // If approved, sync collection state
-  if (status === 'مقبول' || status === 'تم الاعتماد') {
-    submission.status = 'مقبول';
-    let collectionItem = db.collections.find(c =>
-      c.unitNumber === String(submission.unitNumber) && c.monthYear === submission.monthYear
-    );
+  const month = canonicalMonthYear(submission.monthYear);
+  let collectionItem = submission.collectionId
+    ? db.collections.find(c => String(c.id) === String(submission.collectionId)
+      && String(c.unitNumber) === String(submission.unitNumber)
+      && canonicalMonthYear(c.monthYear) === month)
+    : db.collections.find(c => !c.isSpecialLevy
+      && String(c.unitNumber) === String(submission.unitNumber)
+      && canonicalMonthYear(c.monthYear) === month);
 
-    if (!collectionItem) {
-      collectionItem = {
-        id: `col-${submission.monthYear}-${submission.unitNumber}`,
-        apartmentId: submission.apartmentId,
-        unitNumber: submission.unitNumber,
-        ownerName: submission.ownerName,
-        monthYear: submission.monthYear,
-        amount: submission.amount,
-        status: 'معلق',
-        paymentDate: '',
-        paymentMethod: '',
-        receiptNumber: '',
-        notes: ''
-      };
-      db.collections.push(collectionItem);
+  if (isApproval) {
+    if (month < maintenanceStartMonth(db) && !collectionItem?.isSpecialLevy) {
+      return res.status(409).json({ error: 'الاشتراك الشهري خارج فترة التحصيل المعتمدة' });
+    }
+    if (!collectionItem && !submission.collectionId) {
+      const apartment = db.apartments.find(a => String(a.unitNumber) === String(submission.unitNumber));
+      const regularAmount = Number(apartment?.monthlyFee || DEFAULT_MONTHLY_FEE);
+      if (Number(submission.amount) === regularAmount) {
+        const id = `col-${month}-${submission.unitNumber}`;
+        db.deletedCollectionIds = (db.deletedCollectionIds || []).filter(deletedId => deletedId !== id);
+        collectionItem = {
+          id, apartmentId: submission.apartmentId, unitNumber: String(submission.unitNumber),
+          ownerName: submission.ownerName, monthYear: month, amount: regularAmount,
+          status: 'معلق', paymentDate: '', paymentMethod: '', receiptNumber: '', notes: ''
+        };
+        db.collections.push(collectionItem);
+      }
     }
 
-    const dateStr = new Date().toISOString().slice(0, 10);
-    const monthClean = (submission.monthYear || '').replace('-', '');
+    if (!collectionItem) return res.status(404).json({ error: 'لم يتم العثور على الالتزام الذي يطابق إيصال السداد' });
+    if (Number(submission.amount) !== Number(collectionItem.amount)) {
+      return res.status(409).json({ error: `مبلغ الإيصال لا يطابق الالتزام المحدد (${collectionItem.amount} ج.م)` });
+    }
+    if (collectionItem.status === 'تم الدفع') return res.status(409).json({ error: 'تم تسجيل هذا الالتزام كمدفوع بالفعل' });
+  }
 
+  if (status === 'مرفوض' && !String(rejectionReason || '').trim()) {
+    return res.status(400).json({ error: 'اكتب سبب رفض الإيصال لإبلاغ الساكن' });
+  }
+
+  submission.status = isApproval ? 'مقبول' : 'مرفوض';
+  submission.reviewedAt = new Date().toISOString();
+  if (status === 'مرفوض') submission.rejectionReason = String(rejectionReason).trim();
+
+  if (status === 'مرفوض' && collectionItem) {
+    const paidByThisSubmission = String(collectionItem.paymentSubmissionId || '') === String(submission.id)
+      || String(collectionItem.notes || '').includes(`(${submission.id})`);
+    if (collectionItem.status !== 'تم الدفع' || paidByThisSubmission) {
+      collectionItem.status = 'معلق';
+      collectionItem.paymentDate = '';
+      collectionItem.paymentMethod = '';
+      collectionItem.receiptNumber = '';
+      collectionItem.paymentSubmissionId = null;
+      collectionItem.notes = `تم رفض إيصال السداد (${submission.id}): ${submission.rejectionReason}`;
+    }
+  }
+
+  if (isApproval) {
+    submission.collectionId = collectionItem.id;
+    submission.collectionTitle = collectionItem.isSpecialLevy
+      ? `${collectionItem.levyTitle || 'التزام خاص'} - ${collectionItem.monthYear}`
+      : `الاشتراك الشهري - ${collectionItem.monthYear}`;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const monthClean = (collectionItem.monthYear || '').replace('-', '');
     collectionItem.status = 'تم الدفع';
     collectionItem.paymentDate = dateStr;
     collectionItem.paymentMethod = submission.paymentMethod || 'تحويل بنكي';
     collectionItem.receiptNumber = `REC-${monthClean}-${submission.unitNumber}`;
     collectionItem.notes = `تم السداد أونلاين واعتماد الإيصال (${submission.id})`;
+    collectionItem.paymentSubmissionId = submission.id;
   }
 
-  writeData(db);
+  if (!writeData(db)) return res.status(500).json({ error: 'تعذر حفظ مراجعة الإيصال' });
   res.json({ success: true, submission });
 });
 
@@ -1271,7 +1734,7 @@ app.post('/api/users/:id/approve', (req, res) => {
         phone: user.phone || '',
         tenantName: user.tenantName || '',
         tenantPhone: user.tenantPhone || '',
-        monthlyFee: 500,
+        monthlyFee: DEFAULT_MONTHLY_FEE,
         notes: user.notes || '',
       });
     }
