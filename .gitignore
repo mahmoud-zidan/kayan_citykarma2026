@@ -1,0 +1,12 @@
+node_modules/
+.vscode/
+.env
+.env.*
+.DS_Store
+*.log
+npm-debug.log*
+coverage/
+/public/uploads/*
+/data/database.pre-*.json
+/data/database_test.json
+/server_test.js
