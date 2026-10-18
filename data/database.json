@@ -13,10 +13,7 @@
     "حراسة وأمن",
     "كهرباء ومرافق",
     "سباكة ومياه",
-    "إصلاحات طارئة",
-    "camera",
-    "aaa",
-    "aa"
+    "إصلاحات طارئة"
   ],
   "users": [
     {
@@ -35,40 +32,6 @@
         "resident_portal",
         "cameras"
       ],
-      "createdAt": "2026-10-16"
-    },
-    {
-      "id": "usr-1792185123476",
-      "username": "31",
-      "password": "123",
-      "fullName": "نقيب محمود إسماعيل عطيتو زيدان",
-      "role": "user",
-      "permissions": [
-        "dashboard",
-        "expenses",
-        "resident_portal"
-      ],
-      "createdAt": "2026-10-16"
-    },
-    {
-      "id": "usr-1792186100217",
-      "username": "34",
-      "password": "123",
-      "fullName": "نقيب محمد ايهاب",
-      "phone": "01112141414",
-      "unitNumber": "34",
-      "role": "resident",
-      "permissions": [
-        "dashboard",
-        "resident_portal"
-      ],
-      "approved": true,
-      "status": "approved",
-      "ownerName": "نقيب محمد ايهاب",
-      "tenantName": "",
-      "tenantPhone": "",
-      "floor": 3,
-      "notes": "",
       "createdAt": "2026-10-16"
     }
   ],
