@@ -3,6 +3,7 @@ const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
+const { AsyncLocalStorage } = require('async_hooks');
 
 const app = express();
 let rtspProxy = null;
@@ -19,13 +20,92 @@ const PORT = process.env.PORT || 3001;
 const DEFAULT_MONTHLY_FEE = 100;
 const DB_FILE = path.join(__dirname, 'data', 'database.json');
 const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const requestDatabase = new AsyncLocalStorage();
 
-// Ensure directories exist
-if (!fs.existsSync(path.join(__dirname, 'data'))) {
-  fs.mkdirSync(path.join(__dirname, 'data'), { recursive: true });
+// Local development uses the JSON file and local uploads. Vercel uses Supabase.
+if (!USE_SUPABASE && !process.env.VERCEL) {
+  if (!fs.existsSync(path.join(__dirname, 'data'))) fs.mkdirSync(path.join(__dirname, 'data'), { recursive: true });
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+function supabaseHeaders(extra = {}) {
+  return { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`, ...extra };
+}
+
+async function loadSupabaseState() {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/app_state?id=eq.primary&select=data,version`, { headers: supabaseHeaders() });
+  if (!response.ok) throw new Error(`Supabase state read failed (${response.status}): ${await response.text()}`);
+  const rows = await response.json();
+  if (rows.length) return { data: rows[0].data, version: Number(rows[0].version) || 0 };
+  const seed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  const version = await saveSupabaseState(seed, 0);
+  return { data: seed, version };
+}
+
+async function saveSupabaseState(data, expectedVersion) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/save_app_state`, {
+    method: 'POST',
+    headers: supabaseHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_data: data, p_expected_version: expectedVersion })
+  });
+  if (!response.ok) throw new Error(`Supabase state save failed (${response.status}): ${await response.text()}`);
+  const result = await response.json();
+  const row = Array.isArray(result) ? result[0] : result;
+  if (!row || row.version === undefined) {
+    const error = new Error('Database changed during this request; retry the operation.');
+    error.code = 'STATE_VERSION_CONFLICT';
+    throw error;
+  }
+  return Number(row.version);
+}
+
+async function persistUploadedFile(file) {
+  if (!file) return '';
+  if (!USE_SUPABASE) return `/uploads/${file.filename}`;
+  const ext = path.extname(file.originalname || '');
+  const objectName = `receipt-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+  const response = await fetch(`${SUPABASE_URL}/storage/v1/object/receipts/${encodeURIComponent(objectName)}`, {
+    method: 'POST',
+    headers: supabaseHeaders({ 'Content-Type': file.mimetype || 'application/octet-stream', 'x-upsert': 'true' }),
+    body: file.buffer || fs.readFileSync(file.path)
+  });
+  if (!response.ok) throw new Error(`Supabase upload failed (${response.status}): ${await response.text()}`);
+  return `${SUPABASE_URL}/storage/v1/object/public/receipts/${encodeURIComponent(objectName)}`;
+}
+
+async function supabaseDatabaseMiddleware(req, res, next) {
+  try {
+    const state = await loadSupabaseState();
+    const context = { data: state.data, version: state.version, dirty: false, savePromise: null };
+    const originalEnd = res.end.bind(res);
+    res.end = function (...args) {
+      if (!context.dirty) return originalEnd(...args);
+      if (!context.savePromise) {
+        context.savePromise = saveSupabaseState(context.data, context.version)
+          .then(version => { context.version = version; })
+          .catch(error => { context.saveError = error; });
+      }
+      context.savePromise.then(() => {
+        if (context.saveError) {
+          console.error('Supabase persistence error:', context.saveError);
+          if (!res.headersSent) {
+            res.statusCode = context.saveError.code === 'STATE_VERSION_CONFLICT' ? 409 : 503;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            return originalEnd(JSON.stringify({ error: context.saveError.message }));
+          }
+        }
+        originalEnd(...args);
+      });
+      return res;
+    };
+    requestDatabase.run(context, () => next());
+  } catch (error) {
+    console.error('Supabase initialization error:', error);
+    res.status(503).json({ error: 'Database is unavailable. Check the Supabase configuration.' });
+  }
 }
 
 // Middleware
@@ -42,6 +122,12 @@ app.use((req, res, next) => {
 });
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+if (USE_SUPABASE) app.use('/api', supabaseDatabaseMiddleware);
+else if (process.env.VERCEL) {
+  app.use('/api', (req, res) => res.status(503).json({
+    error: 'Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel to enable the API.'
+  }));
+}
 app.use(express.static(path.join(__dirname, 'public')));
 // Serve rtsp-relay browser client script
 app.use('/js/rtsp-relay', express.static(path.join(__dirname, 'node_modules/rtsp-relay/browser')));
@@ -64,7 +150,7 @@ if (app.ws && rtspProxy) {
 }
 
 // File upload setup
-const storage = multer.diskStorage({
+const storage = USE_SUPABASE ? multer.memoryStorage() : multer.diskStorage({
   destination: (req, file, cb) => cb(null, UPLOADS_DIR),
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
@@ -73,12 +159,13 @@ const storage = multer.diskStorage({
   }
 });
 const upload = multer({ storage });
+const asyncRoute = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
 // Helper to read DB
 function readData() {
   try {
-    const data = fs.readFileSync(DB_FILE, 'utf8');
-    const parsed = JSON.parse(data);
+    const context = requestDatabase.getStore();
+    const parsed = context ? context.data : JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     const monthsReconciled = reconcileLegacyCollectionMonths(parsed);
     const recurringInstallmentsAdded = materializeRecurringLevies(parsed);
     const approvedPaymentsReconciled = reconcileApprovedMonthlyPayments(parsed);
@@ -118,6 +205,12 @@ function readData() {
 // Helper to write DB
 function writeData(data) {
   try {
+    const context = requestDatabase.getStore();
+    if (context) {
+      context.data = data;
+      context.dirty = true;
+      return true;
+    }
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
     return true;
   } catch (err) {
@@ -933,7 +1026,7 @@ app.delete('/api/expense-categories/:name', (req, res) => {
   res.json({ success: true, categories: db.expenseCategories });
 });
 
-app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
+app.post('/api/expenses', upload.single('receiptImage'), asyncRoute(async (req, res) => {
   const db = readData();
   const { title, category, cost, date, contractor, status, notes, receiptUrl, collectFromOwners, levyAmountPerUnit, levyTarget, selectedUnits, recurringMonthly, levyDueDay } = req.body;
 
@@ -943,7 +1036,7 @@ app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
 
   let finalReceiptUrl = receiptUrl || '';
   if (req.file) {
-    finalReceiptUrl = `/uploads/${req.file.filename}`;
+    finalReceiptUrl = await persistUploadedFile(req.file);
   }
 
   const numericCost = Number(cost);
@@ -1043,9 +1136,9 @@ app.post('/api/expenses', upload.single('receiptImage'), (req, res) => {
     ? newExpense
     : { success: true, type: isRecurring ? 'owner-obligation-plan' : 'owner-obligation', title,
       obligationsCreated: isRecurring ? 0 : selectedTargets.length, planId: levyPlan?.id || null });
-});
+}));
 
-app.put('/api/expenses/:id', upload.single('receiptImage'), (req, res) => {
+app.put('/api/expenses/:id', upload.single('receiptImage'), asyncRoute(async (req, res) => {
   const db = readData();
   const index = db.expenses.findIndex(e => e.id === req.params.id);
   if (index === -1) return res.status(404).json({ error: 'سجل المصروف غير موجود' });
@@ -1053,7 +1146,7 @@ app.put('/api/expenses/:id', upload.single('receiptImage'), (req, res) => {
   const { title, category, cost, date, contractor, status, notes } = req.body;
   let finalReceiptUrl = db.expenses[index].receiptUrl;
   if (req.file) {
-    finalReceiptUrl = `/uploads/${req.file.filename}`;
+    finalReceiptUrl = await persistUploadedFile(req.file);
   } else if (req.body.receiptUrl !== undefined) {
     finalReceiptUrl = req.body.receiptUrl;
   }
@@ -1072,7 +1165,7 @@ app.put('/api/expenses/:id', upload.single('receiptImage'), (req, res) => {
 
   writeData(db);
   res.json(db.expenses[index]);
-});
+}));
 
 app.delete('/api/expenses/:id', (req, res) => {
   const db = readData();
@@ -1313,7 +1406,7 @@ app.post('/api/auth/login', (req, res) => {
 // 9. RESIDENT PORTAL & REVIEW ENDPOINTS
 
 // Submit Payment Proof (Resident)
-app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res) => {
+app.post('/api/resident/submit-payment', upload.single('proofImage'), asyncRoute(async (req, res) => {
   const db = readData();
   let { unitNumber, monthYear, amount, paymentMethod, userId, collectionId } = req.body;
 
@@ -1376,7 +1469,7 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
 
   let proofImageUrl = '';
   if (req.file) {
-    proofImageUrl = `/uploads/${req.file.filename}`;
+    proofImageUrl = await persistUploadedFile(req.file);
   } else if (req.body.proofImageUrl) {
     proofImageUrl = req.body.proofImageUrl;
   } else {
@@ -1427,7 +1520,7 @@ app.post('/api/resident/submit-payment', upload.single('proofImage'), (req, res)
 
   writeData(db);
   res.status(201).json({ success: true, submission: newSub, apartment: apt });
-});
+}));
 
 // Resident Self-Registration & Profile Update Endpoint
 app.post('/api/resident/update-profile', (req, res) => {
