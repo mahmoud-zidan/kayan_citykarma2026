@@ -1515,7 +1515,7 @@ async function loadBuildingSettings() {
       if (document.getElementById('settingBoardTitle')) document.getElementById('settingBoardTitle').value = info.boardTitle || 'اتحاد الملاك';
       if (document.getElementById('settingTreasurerName')) document.getElementById('settingTreasurerName').value = info.treasurerName || 'عقيد محمد توفيق';
       if (document.getElementById('settingTotalUnits')) document.getElementById('settingTotalUnits').value = info.totalUnits || 24;
-      if (document.getElementById('settingTreasuryInitial')) document.getElementById('settingTreasuryInitial').value = info.treasuryInitial || 10000;
+      if (document.getElementById('settingTreasuryInitial')) document.getElementById('settingTreasuryInitial').value = info.treasuryInitial ?? 10000;
       if (document.getElementById('settingBuildingAddress')) document.getElementById('settingBuildingAddress').value = info.address || 'الكيان سيتي، القاهرة';
       if (document.getElementById('settingMaintenanceStartMonth')) document.getElementById('settingMaintenanceStartMonth').value = info.maintenanceStartMonth || '';
       updateMaintenanceStartBadge(info.maintenanceStartMonth);

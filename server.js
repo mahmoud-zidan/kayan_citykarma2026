@@ -432,12 +432,12 @@ function reconcileLegacyCollectionMonths(db) {
 }
 
 // Helper: Ensure collections exist for a given month/year
-function ensureMonthCollections(db, monthYear) {
-  if (monthYear < maintenanceStartMonth(db)) return;
+function ensureMonthCollections(db, monthYear, persist = true) {
+  if (monthYear < maintenanceStartMonth(db)) return false;
   if (!db.deletedCollectionIds) db.deletedCollectionIds = [];
   const deletedSet = new Set(db.deletedCollectionIds);
 
-  const existingForMonth = db.collections.filter(c => canonicalMonthYear(c.monthYear) === monthYear);
+  const existingForMonth = db.collections.filter(c => !c.isSpecialLevy && canonicalMonthYear(c.monthYear) === monthYear);
   const existingAptIds = new Set(existingForMonth.map(c => c.apartmentId));
   const existingUnitNumbers = new Set(existingForMonth.map(c => String(c.unitNumber)));
 
@@ -462,9 +462,24 @@ function ensureMonthCollections(db, monthYear) {
     }
   });
 
-  if (addedCount > 0) {
-    writeData(db);
+  if (addedCount > 0 && persist) writeData(db);
+  return addedCount > 0;
+}
+
+// Materialize regular monthly dues for every apartment when the billing start month is saved.
+function ensureMaintenanceCollectionsThroughCurrentMonth(db) {
+  const startMonth = maintenanceStartMonth(db);
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  let changed = false;
+
+  for (let month = startMonth; month <= currentMonth;) {
+    if (ensureMonthCollections(db, month, false)) changed = true;
+    const [year, monthNumber] = month.split('-').map(Number);
+    const next = new Date(Date.UTC(year, monthNumber, 1));
+    month = `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}`;
   }
+  return changed;
 }
 
 // --- REST API ENDPOINTS ---
@@ -1763,6 +1778,7 @@ app.post('/api/building-info', (req, res) => {
     ...db.buildingInfo,
     ...req.body
   };
+  ensureMaintenanceCollectionsThroughCurrentMonth(db);
   writeData(db);
   res.json({ success: true, buildingInfo: db.buildingInfo });
 });
