@@ -574,6 +574,91 @@ select:not(#monthSelector) option:checked {
 
 
 /* ── Submissions History Timeline Animation ─── */
+/* Mobile layout refinements: keep dashboard cards readable and prevent
+   desktop action bars and dialogs from overflowing narrow screens. */
+@media (max-width: 767px) {
+  body > div.flex-1.flex.max-w-7xl {
+    display: block;
+    padding: 0.75rem;
+  }
+
+  #sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    z-index: 50;
+  }
+
+  #mobileSidebarOverlay {
+    z-index: 40;
+  }
+
+  #tab-dashboard > .grid:first-of-type {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  #tab-dashboard > .grid:nth-of-type(2) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .tab-content .glass-card {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .tab-content .flex.justify-between.items-center,
+  .tab-content .flex.items-center.justify-between {
+    gap: 0.75rem;
+  }
+
+  .tab-content .flex.justify-between.items-center > div,
+  .tab-content .flex.items-center.justify-between > div {
+    min-width: 0;
+  }
+
+  .tab-content input,
+  .tab-content select,
+  .tab-content textarea,
+  .modal-backdrop input,
+  .modal-backdrop select,
+  .modal-backdrop textarea {
+    min-height: 2.75rem;
+    font-size: 16px !important;
+  }
+
+  .modal-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+
+  .modal-backdrop > div {
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-block: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  #addExpenseHeaderBtn,
+  #exportCsvHeaderBtn {
+    display: none !important;
+  }
+
+  header > div {
+    padding-inline: 0.65rem !important;
+  }
+
+  .brand-title {
+    max-width: 48%;
+  }
+}
+
 @keyframes fadeInUp {
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0);    }
