@@ -4,7 +4,7 @@ The app uses the local JSON file and `public/uploads` during local development. 
 
 ## Configure Supabase
 
-1. Open the Supabase project SQL Editor and run [`supabase/setup.sql`](supabase/setup.sql).
+1. Open the Supabase project SQL Editor and run [`supabase/setup.sql`](https://github.com/omtechnologyco/kc_city_2026/blob/main/supabase/setup.sql).
 2. In Vercel Project Settings → Environment Variables, set these for Production:
    - `SUPABASE_URL`: the project URL, such as `https://your-project.supabase.co`
    - `SUPABASE_SERVICE_ROLE_KEY`: the Supabase secret key (`sb_secret_...`)

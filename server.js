@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 const { AsyncLocalStorage } = require('async_hooks');
+const crypto = require('crypto');
 
 const app = express();
 let rtspProxy = null;
@@ -24,6 +25,60 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const USE_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const requestDatabase = new AsyncLocalStorage();
+const SESSION_COOKIE = 'bldg_session';
+const SESSION_TTL_SECONDS = 8 * 60 * 60;
+const SESSION_SECRET = process.env.APP_SESSION_SECRET || (USE_SUPABASE
+  ? SUPABASE_SERVICE_ROLE_KEY
+  : crypto.randomBytes(32).toString('hex'));
+
+function signSession(userId) {
+  const payload = Buffer.from(JSON.stringify({
+    userId: String(userId),
+    expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function readSession(req, db = readData()) {
+  const cookies = String(req.headers.cookie || '').split(';');
+  const sessionCookie = cookies.map(item => item.trim()).find(item => item.startsWith(`${SESSION_COOKIE}=`));
+  if (!sessionCookie) return null;
+  const token = sessionCookie.slice(SESSION_COOKIE.length + 1);
+  const [payload, signature] = token.split('.');
+  if (!payload || !signature) return null;
+
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest();
+  let received;
+  try { received = Buffer.from(signature, 'base64url'); } catch { return null; }
+  if (received.length !== expected.length || !crypto.timingSafeEqual(received, expected)) return null;
+
+  try {
+    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!session.userId || Number(session.expiresAt) <= Date.now()) return null;
+    const user = (db.users || []).find(item => String(item.id) === String(session.userId));
+    if (!user || user.approved === false || user.status === 'pending') return null;
+    return user;
+  } catch { return null; }
+}
+
+function canAccessCameras(user) {
+  return Boolean(user && (user.role === 'admin' || (user.permissions || []).includes('cameras')));
+}
+
+function requireCameraAccess(req, res, next) {
+  const user = readSession(req);
+  if (!user) return res.status(401).json({ error: 'سجّل الدخول لعرض الكاميرات' });
+  if (!canAccessCameras(user)) return res.status(403).json({ error: 'ليست لديك صلاحية عرض الكاميرات' });
+  req.authenticatedUser = user;
+  next();
+}
+
+function sessionCookie(req, token, maxAge = SESSION_TTL_SECONDS) {
+  const forwardedProtocol = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  const secure = req.secure || forwardedProtocol === 'https';
+  return `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
 
 // Local development uses the JSON file and local uploads. Vercel uses Supabase.
 if (!USE_SUPABASE && !process.env.VERCEL) {
@@ -118,6 +173,8 @@ app.use((req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
+  // Bypass ngrok browser warning interstitial page when tunneling
+  res.setHeader('ngrok-skip-browser-warning', 'true');
   next();
 });
 app.use(express.json());
@@ -135,11 +192,48 @@ app.use('/js/rtsp-relay', express.static(path.join(__dirname, 'node_modules/rtsp
 // WebSocket RTSP Stream Proxy Route for Hikvision Cameras
 if (app.ws && rtspProxy) {
   app.ws('/api/cameras/live', (ws, req) => {
-    const streamUrl = req.query.url;
-    if (!streamUrl) {
+    const cameraId = String(req.query.cameraId || '');
+    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const db = readData();
+    const user = readSession(req, db);
+    if (!canAccessCameras(user)) {
+      console.warn(`[Camera WS] AUTH FAILED for cameraId=${cameraId} from IP=${ip} — not logged in or no camera permission`);
+      ws.close(1008, 'Camera permission required');
+      return;
+    }
+    const camera = (db.cameras || []).find(item => String(item.id) === cameraId && item.enabled !== false);
+    if (!camera) {
+      console.warn(`[Camera WS] Camera not found: cameraId=${cameraId}`);
       ws.close();
       return;
     }
+
+    let streamUrl;
+    try {
+      const parsed = new URL(camera.streamUrl);
+      if (parsed.protocol !== 'rtsp:') {
+        console.warn(`[Camera WS] Invalid protocol in streamUrl: ${camera.streamUrl}`);
+        ws.close();
+        return;
+      }
+      const embeddedUsername = decodeURIComponent(parsed.username || '');
+      const embeddedPassword = decodeURIComponent(parsed.password || '');
+      parsed.username = camera.username || embeddedUsername;
+      parsed.password = camera.password || embeddedPassword;
+      streamUrl = parsed.toString();
+    } catch (err) {
+      console.error(`[Camera WS] Failed to parse streamUrl for camera ${cameraId}:`, err.message);
+      ws.close();
+      return;
+    }
+
+    // Log the safe (password-redacted) URL for debugging
+    const safeUrl = streamUrl.replace(/:([^@]+)@/, ':***@');
+    console.log(`[Camera WS] Connecting user=${user.username || user.id} to ${safeUrl} from IP=${ip}`);
+
+    ws.on('error', (err) => console.error(`[Camera WS] WebSocket error for ${camera.title}:`, err.message));
+    ws.on('close', (code) => console.log(`[Camera WS] Stream closed for ${camera.title}, code=${code}`));
+
     return rtspProxy({
       url: streamUrl,
       verbose: true,
@@ -1415,7 +1509,29 @@ app.post('/api/auth/login', (req, res) => {
     permissions: user.permissions || ['dashboard']
   };
 
+  res.setHeader('Set-Cookie', sessionCookie(req, signSession(user.id)));
   res.json({ success: true, user: cleanUser });
+});
+
+app.post('/api/auth/logout', (req, res) => {
+  res.setHeader('Set-Cookie', sessionCookie(req, '', 0));
+  res.json({ success: true });
+});
+
+app.get('/api/auth/session', (req, res) => {
+  const db = readData();
+  const user = readSession(req, db);
+  if (!user) return res.status(401).json({ error: 'سجّل الدخول مرة أخرى' });
+  res.json({
+    user: {
+      id: user.id,
+      username: user.username,
+      fullName: user.fullName,
+      role: user.role,
+      unitNumber: user.unitNumber || '',
+      permissions: user.permissions || ['dashboard']
+    }
+  });
 });
 
 // 9. RESIDENT PORTAL & REVIEW ENDPOINTS
@@ -1879,7 +1995,33 @@ app.delete('/api/users/:id', (req, res) => {
 });
 
 // 7. Hikvision Cameras API Endpoints
-app.get('/api/cameras', (req, res) => {
+function publicCamera(camera) {
+  const { password, ...safeCamera } = camera;
+  try {
+    const stream = new URL(safeCamera.streamUrl);
+    stream.username = '';
+    stream.password = '';
+    safeCamera.streamUrl = stream.toString();
+  } catch { /* Keep legacy non-URL values unchanged. */ }
+  return safeCamera;
+}
+
+function normalizeCameraCredentials(camera) {
+  const normalized = { ...camera };
+  try {
+    const stream = new URL(normalized.streamUrl);
+    if (stream.username || stream.password) {
+      normalized.username = normalized.username || decodeURIComponent(stream.username);
+      normalized.password = normalized.password || decodeURIComponent(stream.password);
+      stream.username = '';
+      stream.password = '';
+      normalized.streamUrl = stream.toString();
+    }
+  } catch { /* Other supported stream URL formats are kept as entered. */ }
+  return normalized;
+}
+
+app.get('/api/cameras', requireCameraAccess, (req, res) => {
   const db = readData();
   if (!db.cameras || db.cameras.length === 0) {
     db.cameras = [
@@ -1922,51 +2064,54 @@ app.get('/api/cameras', (req, res) => {
     ];
     writeData(db);
   }
-  res.json(db.cameras);
+  res.json(db.cameras.map(publicCamera));
 });
 
-app.post('/api/cameras', (req, res) => {
+app.post('/api/cameras', requireCameraAccess, (req, res) => {
   const db = readData();
   const { title, location, type, streamUrl, username, password, enabled, channel } = req.body;
   if (!title || !streamUrl) {
     return res.status(400).json({ error: 'مطلوب اسم الكاميرا ورابط البث' });
   }
 
-  const newCam = {
+  const newCam = normalizeCameraCredentials({
     id: `cam-${Date.now()}`,
     title,
     location: location || 'داخل العمارة',
     type: type || 'hikvision_isapi',
     streamUrl,
-    username: username || 'admin',
+    username: username || '',
     password: password || '',
     enabled: enabled !== undefined ? Boolean(enabled) : true,
     channel: Number(channel) || (db.cameras ? db.cameras.length + 1 : 1),
     status: 'online',
     fps: 30
-  };
+  });
+  newCam.username = newCam.username || 'admin';
 
   if (!db.cameras) db.cameras = [];
   db.cameras.push(newCam);
   writeData(db);
-  res.status(201).json(newCam);
+  res.status(201).json(publicCamera(newCam));
 });
 
-app.put('/api/cameras/:id', (req, res) => {
+app.put('/api/cameras/:id', requireCameraAccess, (req, res) => {
   const db = readData();
   const id = req.params.id;
   const index = (db.cameras || []).findIndex(c => c.id === id);
   if (index === -1) return res.status(404).json({ error: 'الكاميرا غير موجودة' });
 
-  db.cameras[index] = {
+  const update = { ...req.body };
+  if (!update.password) delete update.password;
+  db.cameras[index] = normalizeCameraCredentials({
     ...db.cameras[index],
-    ...req.body
-  };
+    ...update
+  });
   writeData(db);
-  res.json(db.cameras[index]);
+  res.json(publicCamera(db.cameras[index]));
 });
 
-app.delete('/api/cameras/:id', (req, res) => {
+app.delete('/api/cameras/:id', requireCameraAccess, (req, res) => {
   const db = readData();
   const id = req.params.id;
   db.cameras = (db.cameras || []).filter(c => c.id !== id);
@@ -1974,7 +2119,12 @@ app.delete('/api/cameras/:id', (req, res) => {
   res.json({ success: true });
 });
 
-// Start Server
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+// Vercel imports this file as a serverless function; local development starts
+// the same Express app as a long-running server.
+if (require.main === module) {
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+module.exports = app;
